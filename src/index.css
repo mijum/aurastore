@@ -331,7 +331,7 @@
   border-radius: 16px;
   box-shadow: 0 12px 35px rgba(79, 70, 229, 0.45);
   pointer-events: none;
-  animation: cart-button-flight 460ms cubic-bezier(0.22, 0.8, 0.25, 1) forwards;
+  animation: cart-button-flight 500ms cubic-bezier(0.22, 0.8, 0.25, 1) forwards;
 }
 
 .cart-button-flyer svg {
@@ -348,7 +348,7 @@
   height: 1px;
   pointer-events: none;
   opacity: 1;
-  transition: opacity 300ms ease-out;
+  transition: opacity 350ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .cart-flower-bloom.cart-flower-exit {
@@ -364,7 +364,7 @@
   margin: -24px;
   border-radius: 50%;
   background: rgba(99, 102, 241, 0.18);
-  animation: cart-flower-halo 760ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation: cart-flower-halo 1400ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
   will-change: transform, opacity;
   transform: translateZ(0);
 }
@@ -373,11 +373,11 @@
   position: absolute;
   left: 0;
   top: 0;
-  width: 12vmax;
-  height: 12vmax;
-  margin: -6vmax;
+  width: 16vmax;
+  height: 16vmax;
+  margin: -8vmax;
   transform-origin: center;
-  animation: cart-flower-petals-open 820ms cubic-bezier(0.18, 0.75, 0.22, 1) both;
+  animation: cart-flower-petals-open 1500ms cubic-bezier(0.18, 0.75, 0.22, 1) both;
   will-change: transform, opacity;
   transform: translateZ(0);
   backface-visibility: hidden;
@@ -407,7 +407,7 @@
   border-radius: 50%;
   background: linear-gradient(135deg, #6366f1, #4338ca);
   box-shadow: 0 8px 24px rgba(79, 70, 229, 0.34);
-  animation: cart-flower-core-pop 760ms cubic-bezier(0.2, 1, 0.3, 1) both;
+  animation: cart-flower-core-pop 1400ms cubic-bezier(0.2, 1, 0.3, 1) both;
   will-change: transform, opacity;
   transform: translateZ(0);
 }
@@ -460,25 +460,29 @@
 }
 
 @keyframes cart-flower-petals-open {
-  0% { opacity: 0; transform: translateZ(0) scale(0.06) rotate(-10deg); }
-  38% { opacity: 1; transform: translateZ(0) scale(1.04) rotate(2deg); }
-  52% { opacity: 1; transform: translateZ(0) scale(0.98) rotate(0deg); }
-  100% { opacity: 1; transform: translateZ(0) scale(13) rotate(7deg); }
+  0% { opacity: 0; transform: translateZ(0) scale(0.05) rotate(-14deg); }
+  28% { opacity: 1; transform: translateZ(0) scale(1.06) rotate(3deg); }
+  46% { opacity: 1; transform: translateZ(0) scale(0.98) rotate(0deg); }
+  70% { opacity: 1; transform: translateZ(0) scale(5.5) rotate(5deg); }
+  92% { opacity: 1; transform: translateZ(0) scale(18) rotate(9deg); }
+  100% { opacity: 1; transform: translateZ(0) scale(24) rotate(11deg); }
 }
 
 @keyframes cart-flower-core-pop {
   0% { opacity: 0; transform: scale(0.2) rotate(-18deg); }
-  38% { opacity: 1; transform: scale(1.14) rotate(5deg); }
-  62% { opacity: 1; transform: scale(1) rotate(0); }
-  100% { opacity: 0; transform: scale(2.2); }
+  28% { opacity: 1; transform: scale(1.18) rotate(5deg); }
+  50% { opacity: 1; transform: scale(1) rotate(0); }
+  75% { opacity: 0.8; transform: scale(1.6); }
+  100% { opacity: 0; transform: scale(3.5); }
 }
 
 @keyframes cart-flower-halo {
-  0% { opacity: 0.8; transform: scale(0.25); }
-  100% { opacity: 0; transform: scale(7.5); }
+  0% { opacity: 0.9; transform: scale(0.2); }
+  50% { opacity: 0.7; transform: scale(5); }
+  100% { opacity: 0; transform: scale(22); }
 }
 
-/* Checkout CTA flight and full-screen boom transition. */
+/* Checkout CTA flight and flower bloom transition */
 .checkout-trigger-launching {
   opacity: 0.45;
   transform: scale(0.97);
@@ -492,230 +496,222 @@
   --checkout-fly-mid-y: 0px;
   position: fixed;
   z-index: 10020;
-  width: 52px;
-  height: 52px;
-  margin: -26px 0 0 -26px;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
   display: grid;
   place-items: center;
   color: white;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #fbbf24, #f97316 52%, #4f46e5);
-  box-shadow: 0 10px 28px rgba(249, 115, 22, 0.36);
+  background: linear-gradient(135deg, #6366f1, #4338ca);
+  border-radius: 16px;
+  box-shadow: 0 12px 35px rgba(79, 70, 229, 0.45);
   pointer-events: none;
-  animation: checkout-button-flight 420ms cubic-bezier(0.22, 0.78, 0.25, 1) both;
-  will-change: transform, opacity;
-  transform: translateZ(0);
+  animation: checkout-button-flight 500ms cubic-bezier(0.22, 0.8, 0.25, 1) forwards;
 }
 
 .checkout-button-flyer svg {
-  width: 25px;
-  height: 25px;
+  width: 22px;
+  height: 22px;
 }
 
-.checkout-boom {
-  position: fixed;
-  z-index: 10010;
-  left: 50%;
-  top: 50%;
-  width: 1px;
-  height: 1px;
-  pointer-events: none;
-  opacity: 1;
-  transition: opacity 280ms ease-out;
-}
-
-.checkout-boom.checkout-boom-exit {
-  opacity: 0;
-}
-
-.checkout-boom-burst {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 12vmax;
-  height: 12vmax;
-  margin: -6vmax;
-  background: radial-gradient(circle at 42% 38%, #fef3c7 0 8%, #fbbf24 24%, #f97316 52%, #4f46e5 82%);
-  clip-path: polygon(50% 0%, 59% 27%, 75% 7%, 75% 34%, 100% 23%, 81% 46%, 100% 56%, 72% 62%, 88% 88%, 61% 75%, 53% 100%, 44% 75%, 18% 94%, 30% 65%, 0% 61%, 27% 47%, 5% 27%, 35% 34%);
-  animation: checkout-boom-expand 760ms cubic-bezier(0.16, 0.76, 0.2, 1) both;
-  will-change: transform, opacity;
-  transform: translateZ(0);
-  backface-visibility: hidden;
-}
-
-.checkout-boom-shockwave {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 10vmax;
-  height: 10vmax;
-  margin: -5vmax;
-  border: 0.7vmax solid rgba(254, 243, 199, 0.9);
-  border-radius: 50%;
-  animation: checkout-boom-wave 700ms ease-out both;
-  will-change: transform, opacity;
-  transform: translateZ(0);
-}
-
-.checkout-boom-core {
-  position: absolute;
-  left: 0;
-  top: 0;
-  transform: translate(-50%, -50%);
-  color: white;
-  font-size: clamp(14px, 1.7vmax, 26px);
-  line-height: 1;
-  font-weight: 900;
-  font-style: italic;
-  letter-spacing: 0.04em;
-  text-shadow: 0 3px 0 rgba(124, 45, 18, 0.28);
-  animation: checkout-boom-word 650ms cubic-bezier(0.2, 1, 0.3, 1) both;
-  will-change: transform, opacity;
-  white-space: nowrap;
-}
-
-@keyframes checkout-button-flight {
-  0% { opacity: 0.95; transform: translate3d(0, 0, 0) scale(0.75); }
-  48% { opacity: 1; transform: translate3d(var(--checkout-fly-mid-x), var(--checkout-fly-mid-y), 0) scale(1.22) rotate(-8deg); }
-  100% { opacity: 0; transform: translate3d(var(--checkout-fly-x), var(--checkout-fly-y), 0) scale(0.4) rotate(12deg); }
-}
-
-@keyframes checkout-boom-expand {
-  0% { opacity: 0; transform: translateZ(0) scale(0.04) rotate(-18deg); }
-  32% { opacity: 1; transform: translateZ(0) scale(1.18) rotate(4deg); }
-  48% { opacity: 1; transform: translateZ(0) scale(0.96) rotate(0deg); }
-  100% { opacity: 1; transform: translateZ(0) scale(14) rotate(9deg); }
-}
-
-@keyframes checkout-boom-wave {
-  0% { opacity: 0.9; transform: translateZ(0) scale(0.1); }
-  100% { opacity: 0; transform: translateZ(0) scale(15); }
-}
-
-@keyframes checkout-boom-word {
-  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.2) rotate(-10deg); }
-  38% { opacity: 1; transform: translate(-50%, -50%) scale(1.35) rotate(4deg); }
-  70% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(0deg); }
-  100% { opacity: 0; transform: translate(-50%, -50%) scale(2.2); }
-}
-
-/* Place-order globe flight and full-screen reveal. */
-.place-order-trigger-launching {
-  opacity: 0.45;
-  transform: scale(0.97);
-  pointer-events: none;
-}
-
-.place-order-globe-flyer {
-  --globe-fly-x: 0px;
-  --globe-fly-y: 0px;
-  --globe-fly-mid-x: 0px;
-  --globe-fly-mid-y: 0px;
-  position: fixed;
-  z-index: 10030;
-  left: 0;
-  top: 0;
-  width: 58px;
-  height: 58px;
-  margin: -29px 0 0 -29px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: #082f49;
-  box-shadow: 0 10px 28px rgba(14, 165, 233, 0.4);
-  pointer-events: none;
-  animation: place-order-globe-flight 430ms cubic-bezier(0.22, 0.78, 0.24, 1) both;
-  will-change: transform, opacity;
-  transform: translateZ(0);
-}
-
-.place-order-globe-flyer svg {
-  width: 50px;
-  height: 50px;
-}
-
-.place-order-globe-flyer circle { fill: #0ea5e9; }
-.place-order-globe-flyer path { fill: #99f6e4; opacity: 0.88; }
-
-.place-order-globe-cover {
+.checkout-flower-bloom {
   position: fixed;
   z-index: 10020;
   left: 50%;
   top: 50%;
   width: 1px;
   height: 1px;
-  opacity: 1;
   pointer-events: none;
-  transition: opacity 300ms ease-out;
+  opacity: 1;
+  transition: opacity 350ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.place-order-globe-cover.place-order-globe-exit {
+.checkout-flower-bloom.checkout-flower-exit {
   opacity: 0;
 }
 
-.place-order-globe-shape {
+.checkout-flower-halo {
   position: absolute;
   left: 0;
   top: 0;
-  width: 12vmax;
-  height: 12vmax;
-  margin: -6vmax;
-  animation: place-order-globe-expand 820ms cubic-bezier(0.17, 0.76, 0.2, 1) both;
+  width: 48px;
+  height: 48px;
+  margin: -24px;
+  border-radius: 50%;
+  background: rgba(99, 102, 241, 0.22);
+  animation: cart-flower-halo 1400ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  will-change: transform, opacity;
+  transform: translateZ(0);
+}
+
+.checkout-flower-petals {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 16vmax;
+  height: 16vmax;
+  margin: -8vmax;
+  transform-origin: center;
+  animation: cart-flower-petals-open 1500ms cubic-bezier(0.18, 0.75, 0.22, 1) both;
   will-change: transform, opacity;
   transform: translateZ(0);
   backface-visibility: hidden;
+  contain: strict;
 }
 
-.place-order-globe-shape svg {
+.checkout-flower-petals svg {
   display: block;
   width: 100%;
   height: 100%;
   overflow: visible;
+  fill: url(#checkout-flower-gradient);
+  stroke: rgba(255, 255, 255, 0.45);
+  stroke-width: 1;
 }
 
-.place-order-globe-ocean { fill: url(#place-order-globe-ocean); }
-.place-order-globe-land { fill: url(#place-order-globe-land); opacity: 0.82; }
-.place-order-globe-cloud { fill: none; stroke: rgba(255,255,255,0.5); stroke-width: 8; stroke-linecap: round; }
-.place-order-globe-shine { fill: rgba(255,255,255,0.18); transform: rotate(-28deg); transform-origin: center; }
-
-.place-order-globe-shape::after {
-  content: '';
-  position: absolute;
-  inset: 2%;
-  border-radius: 50%;
-  box-shadow: inset -1.2vmax -1.1vmax 2vmax rgba(2, 6, 23, 0.42), inset 0.7vmax 0.5vmax 1.4vmax rgba(255,255,255,0.22);
-}
-
-.place-order-globe-ring {
+.checkout-flower-core {
   position: absolute;
   left: 0;
   top: 0;
-  width: 9vmax;
-  height: 9vmax;
-  margin: -4.5vmax;
-  border: 0.55vmax solid rgba(199, 210, 254, 0.86);
+  width: 58px;
+  height: 58px;
+  margin: -29px;
+  display: grid;
+  place-items: center;
+  color: white;
   border-radius: 50%;
-  animation: place-order-globe-ring 760ms ease-out both;
+  background: linear-gradient(135deg, #6366f1, #3730a3);
+  box-shadow: 0 8px 24px rgba(79, 70, 229, 0.38);
+  animation: cart-flower-core-pop 1400ms cubic-bezier(0.2, 1, 0.3, 1) both;
   will-change: transform, opacity;
   transform: translateZ(0);
 }
 
-@keyframes place-order-globe-flight {
-  0% { opacity: 0.95; transform: translate3d(0, 0, 0) scale(0.72) rotate(-18deg); }
-  48% { opacity: 1; transform: translate3d(var(--globe-fly-mid-x), var(--globe-fly-mid-y), 0) scale(1.18) rotate(8deg); }
-  100% { opacity: 0; transform: translate3d(var(--globe-fly-x), var(--globe-fly-y), 0) scale(0.45) rotate(-5deg); }
+.checkout-flower-core svg {
+  width: 26px;
+  height: 26px;
 }
 
-@keyframes place-order-globe-expand {
-  0% { opacity: 0; transform: translateZ(0) scale(0.05) rotate(-20deg); }
-  34% { opacity: 1; transform: translateZ(0) scale(1.12) rotate(6deg); }
-  50% { opacity: 1; transform: translateZ(0) scale(0.98) rotate(0deg); }
-  100% { opacity: 1; transform: translateZ(0) scale(15) rotate(-7deg); }
+@keyframes checkout-button-flight {
+  0% { transform: translate3d(0, 0, 0) scale(0.86) rotate(0deg); opacity: 0.9; }
+  45% { transform: translate3d(var(--checkout-fly-mid-x), var(--checkout-fly-mid-y), 0) scale(1.12) rotate(-10deg); opacity: 1; }
+  100% { transform: translate3d(var(--checkout-fly-x), var(--checkout-fly-y), 0) scale(0.58) rotate(8deg); opacity: 0; }
 }
 
-@keyframes place-order-globe-ring {
-  0% { opacity: 0.9; transform: translateZ(0) scale(0.1); }
-  100% { opacity: 0; transform: translateZ(0) scale(16); }
+/* Order confirmation flight and flower bloom transition */
+.order-trigger-launching {
+  opacity: 0.45;
+  transform: scale(0.97);
+  pointer-events: none;
+}
+
+.order-button-flyer {
+  --order-fly-x: 0px;
+  --order-fly-y: 0px;
+  --order-fly-mid-x: 0px;
+  --order-fly-mid-y: 0px;
+  position: fixed;
+  z-index: 10030;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  display: grid;
+  place-items: center;
+  color: white;
+  background: linear-gradient(135deg, #10b981, #047857);
+  border-radius: 16px;
+  box-shadow: 0 12px 35px rgba(16, 185, 129, 0.45);
+  pointer-events: none;
+  animation: order-button-flight 500ms cubic-bezier(0.22, 0.8, 0.25, 1) forwards;
+}
+
+.order-button-flyer svg {
+  width: 24px;
+  height: 24px;
+}
+
+.order-flower-bloom {
+  position: fixed;
+  z-index: 10030;
+  left: 50%;
+  top: 50%;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 350ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.order-flower-bloom.order-flower-exit {
+  opacity: 0;
+}
+
+.order-flower-halo {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 48px;
+  height: 48px;
+  margin: -24px;
+  border-radius: 50%;
+  background: rgba(16, 185, 129, 0.24);
+  animation: cart-flower-halo 1400ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  will-change: transform, opacity;
+  transform: translateZ(0);
+}
+
+.order-flower-petals {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 16vmax;
+  height: 16vmax;
+  margin: -8vmax;
+  transform-origin: center;
+  animation: cart-flower-petals-open 1500ms cubic-bezier(0.18, 0.75, 0.22, 1) both;
+  will-change: transform, opacity;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  contain: strict;
+}
+
+.order-flower-petals svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: url(#order-flower-gradient);
+  stroke: rgba(255, 255, 255, 0.45);
+  stroke-width: 1;
+}
+
+.order-flower-core {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 58px;
+  height: 58px;
+  margin: -29px;
+  display: grid;
+  place-items: center;
+  color: white;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #10b981, #047857);
+  box-shadow: 0 8px 24px rgba(16, 185, 129, 0.38);
+  animation: cart-flower-core-pop 1400ms cubic-bezier(0.2, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+  transform: translateZ(0);
+}
+
+.order-flower-core svg {
+  width: 28px;
+  height: 28px;
+}
+
+@keyframes order-button-flight {
+  0% { transform: translate3d(0, 0, 0) scale(0.86) rotate(0deg); opacity: 0.9; }
+  45% { transform: translate3d(var(--order-fly-mid-x), var(--order-fly-mid-y), 0) scale(1.12) rotate(-10deg); opacity: 1; }
+  100% { transform: translate3d(var(--order-fly-x), var(--order-fly-y), 0) scale(0.58) rotate(8deg); opacity: 0; }
 }
 
 @keyframes cart-water-backdrop-in {

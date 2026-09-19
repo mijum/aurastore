@@ -105,18 +105,21 @@ async function seed() {
   const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
   const adminPassword = process.env.ADMIN_PASSWORD;
   if (adminEmail && adminPassword) {
-    const passwordHash = await bcrypt.hash(adminPassword, 12);
-    await prisma.adminUser.deleteMany({ where: { email: { not: adminEmail } } });
-    await prisma.adminUser.upsert({
-      where: { email: adminEmail },
-      update: { name: process.env.ADMIN_NAME || 'Tawhid', passwordHash, active: true },
-      create: {
-        name: process.env.ADMIN_NAME || 'Tawhid',
-        email: adminEmail,
-        passwordHash,
-        role: AdminRole.SUPER_ADMIN,
-      },
-    });
+    const existing = await prisma.adminUser.findUnique({ where: { email: adminEmail } });
+    if (!existing) {
+      const passwordHash = await bcrypt.hash(adminPassword, 12);
+      await prisma.adminUser.create({
+        data: {
+          name: process.env.ADMIN_NAME || 'AuraStore Administrator',
+          email: adminEmail,
+          passwordHash,
+          role: AdminRole.SUPER_ADMIN,
+        },
+      });
+      console.log(`[Seed] Initial administrator account created for ${adminEmail}`);
+    } else {
+      console.log(`[Seed] Administrator account ${adminEmail} already exists; credentials preserved.`);
+    }
   } else {
     console.warn('ADMIN_EMAIL/ADMIN_PASSWORD not set; initial admin was not created.');
   }

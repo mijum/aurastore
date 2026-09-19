@@ -48,6 +48,7 @@ export type OrderMinAggregateOutputType = {
   id: string | null
   sequence: bigint | null
   orderNumber: string | null
+  idempotencyKey: string | null
   customerId: string | null
   accountId: string | null
   accountEmail: string | null
@@ -76,6 +77,7 @@ export type OrderMaxAggregateOutputType = {
   id: string | null
   sequence: bigint | null
   orderNumber: string | null
+  idempotencyKey: string | null
   customerId: string | null
   accountId: string | null
   accountEmail: string | null
@@ -104,6 +106,7 @@ export type OrderCountAggregateOutputType = {
   id: number
   sequence: number
   orderNumber: number
+  idempotencyKey: number
   customerId: number
   accountId: number
   accountEmail: number
@@ -154,6 +157,7 @@ export type OrderMinAggregateInputType = {
   id?: true
   sequence?: true
   orderNumber?: true
+  idempotencyKey?: true
   customerId?: true
   accountId?: true
   accountEmail?: true
@@ -182,6 +186,7 @@ export type OrderMaxAggregateInputType = {
   id?: true
   sequence?: true
   orderNumber?: true
+  idempotencyKey?: true
   customerId?: true
   accountId?: true
   accountEmail?: true
@@ -210,6 +215,7 @@ export type OrderCountAggregateInputType = {
   id?: true
   sequence?: true
   orderNumber?: true
+  idempotencyKey?: true
   customerId?: true
   accountId?: true
   accountEmail?: true
@@ -327,6 +333,7 @@ export type OrderGroupByOutputType = {
   id: string
   sequence: bigint
   orderNumber: string
+  idempotencyKey: string | null
   customerId: string | null
   accountId: string | null
   accountEmail: string | null
@@ -380,6 +387,7 @@ export type OrderWhereInput = {
   id?: Prisma.StringFilter<"Order"> | string
   sequence?: Prisma.BigIntFilter<"Order"> | bigint | number
   orderNumber?: Prisma.StringFilter<"Order"> | string
+  idempotencyKey?: Prisma.StringNullableFilter<"Order"> | string | null
   customerId?: Prisma.StringNullableFilter<"Order"> | string | null
   accountId?: Prisma.StringNullableFilter<"Order"> | string | null
   accountEmail?: Prisma.StringNullableFilter<"Order"> | string | null
@@ -412,6 +420,7 @@ export type OrderOrderByWithRelationInput = {
   id?: Prisma.SortOrder
   sequence?: Prisma.SortOrder
   orderNumber?: Prisma.SortOrder
+  idempotencyKey?: Prisma.SortOrderInput | Prisma.SortOrder
   customerId?: Prisma.SortOrderInput | Prisma.SortOrder
   accountId?: Prisma.SortOrderInput | Prisma.SortOrder
   accountEmail?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -444,6 +453,7 @@ export type OrderWhereUniqueInput = Prisma.AtLeast<{
   id?: string
   sequence?: bigint | number
   orderNumber?: string
+  idempotencyKey?: string
   AND?: Prisma.OrderWhereInput | Prisma.OrderWhereInput[]
   OR?: Prisma.OrderWhereInput[]
   NOT?: Prisma.OrderWhereInput | Prisma.OrderWhereInput[]
@@ -473,12 +483,13 @@ export type OrderWhereUniqueInput = Prisma.AtLeast<{
   updatedAt?: Prisma.DateTimeFilter<"Order"> | Date | string
   customer?: Prisma.XOR<Prisma.CustomerNullableScalarRelationFilter, Prisma.CustomerWhereInput> | null
   items?: Prisma.OrderItemListRelationFilter
-}, "id" | "sequence" | "orderNumber">
+}, "id" | "sequence" | "orderNumber" | "idempotencyKey">
 
 export type OrderOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
   sequence?: Prisma.SortOrder
   orderNumber?: Prisma.SortOrder
+  idempotencyKey?: Prisma.SortOrderInput | Prisma.SortOrder
   customerId?: Prisma.SortOrderInput | Prisma.SortOrder
   accountId?: Prisma.SortOrderInput | Prisma.SortOrder
   accountEmail?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -517,6 +528,7 @@ export type OrderScalarWhereWithAggregatesInput = {
   id?: Prisma.StringWithAggregatesFilter<"Order"> | string
   sequence?: Prisma.BigIntWithAggregatesFilter<"Order"> | bigint | number
   orderNumber?: Prisma.StringWithAggregatesFilter<"Order"> | string
+  idempotencyKey?: Prisma.StringNullableWithAggregatesFilter<"Order"> | string | null
   customerId?: Prisma.StringNullableWithAggregatesFilter<"Order"> | string | null
   accountId?: Prisma.StringNullableWithAggregatesFilter<"Order"> | string | null
   accountEmail?: Prisma.StringNullableWithAggregatesFilter<"Order"> | string | null
@@ -547,6 +559,7 @@ export type OrderCreateInput = {
   id?: string
   sequence?: bigint | number
   orderNumber: string
+  idempotencyKey?: string | null
   accountId?: string | null
   accountEmail?: string | null
   status?: $Enums.OrderStatus
@@ -578,6 +591,7 @@ export type OrderUncheckedCreateInput = {
   id?: string
   sequence?: bigint | number
   orderNumber: string
+  idempotencyKey?: string | null
   customerId?: string | null
   accountId?: string | null
   accountEmail?: string | null
@@ -609,6 +623,7 @@ export type OrderUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   sequence?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   orderNumber?: Prisma.StringFieldUpdateOperationsInput | string
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   accountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   accountEmail?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumOrderStatusFieldUpdateOperationsInput | $Enums.OrderStatus
@@ -640,6 +655,7 @@ export type OrderUncheckedUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   sequence?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   orderNumber?: Prisma.StringFieldUpdateOperationsInput | string
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   customerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   accountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   accountEmail?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -671,6 +687,7 @@ export type OrderCreateManyInput = {
   id?: string
   sequence?: bigint | number
   orderNumber: string
+  idempotencyKey?: string | null
   customerId?: string | null
   accountId?: string | null
   accountEmail?: string | null
@@ -701,6 +718,7 @@ export type OrderUpdateManyMutationInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   sequence?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   orderNumber?: Prisma.StringFieldUpdateOperationsInput | string
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   accountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   accountEmail?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumOrderStatusFieldUpdateOperationsInput | $Enums.OrderStatus
@@ -730,6 +748,7 @@ export type OrderUncheckedUpdateManyInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   sequence?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   orderNumber?: Prisma.StringFieldUpdateOperationsInput | string
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   customerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   accountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   accountEmail?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -770,6 +789,7 @@ export type OrderCountOrderByAggregateInput = {
   id?: Prisma.SortOrder
   sequence?: Prisma.SortOrder
   orderNumber?: Prisma.SortOrder
+  idempotencyKey?: Prisma.SortOrder
   customerId?: Prisma.SortOrder
   accountId?: Prisma.SortOrder
   accountEmail?: Prisma.SortOrder
@@ -809,6 +829,7 @@ export type OrderMaxOrderByAggregateInput = {
   id?: Prisma.SortOrder
   sequence?: Prisma.SortOrder
   orderNumber?: Prisma.SortOrder
+  idempotencyKey?: Prisma.SortOrder
   customerId?: Prisma.SortOrder
   accountId?: Prisma.SortOrder
   accountEmail?: Prisma.SortOrder
@@ -837,6 +858,7 @@ export type OrderMinOrderByAggregateInput = {
   id?: Prisma.SortOrder
   sequence?: Prisma.SortOrder
   orderNumber?: Prisma.SortOrder
+  idempotencyKey?: Prisma.SortOrder
   customerId?: Prisma.SortOrder
   accountId?: Prisma.SortOrder
   accountEmail?: Prisma.SortOrder
@@ -933,10 +955,6 @@ export type EnumPaymentStatusFieldUpdateOperationsInput = {
   set?: $Enums.PaymentStatus
 }
 
-export type NullableDateTimeFieldUpdateOperationsInput = {
-  set?: Date | string | null
-}
-
 export type OrderCreateNestedOneWithoutItemsInput = {
   create?: Prisma.XOR<Prisma.OrderCreateWithoutItemsInput, Prisma.OrderUncheckedCreateWithoutItemsInput>
   connectOrCreate?: Prisma.OrderCreateOrConnectWithoutItemsInput
@@ -955,6 +973,7 @@ export type OrderCreateWithoutCustomerInput = {
   id?: string
   sequence?: bigint | number
   orderNumber: string
+  idempotencyKey?: string | null
   accountId?: string | null
   accountEmail?: string | null
   status?: $Enums.OrderStatus
@@ -985,6 +1004,7 @@ export type OrderUncheckedCreateWithoutCustomerInput = {
   id?: string
   sequence?: bigint | number
   orderNumber: string
+  idempotencyKey?: string | null
   accountId?: string | null
   accountEmail?: string | null
   status?: $Enums.OrderStatus
@@ -1044,6 +1064,7 @@ export type OrderScalarWhereInput = {
   id?: Prisma.StringFilter<"Order"> | string
   sequence?: Prisma.BigIntFilter<"Order"> | bigint | number
   orderNumber?: Prisma.StringFilter<"Order"> | string
+  idempotencyKey?: Prisma.StringNullableFilter<"Order"> | string | null
   customerId?: Prisma.StringNullableFilter<"Order"> | string | null
   accountId?: Prisma.StringNullableFilter<"Order"> | string | null
   accountEmail?: Prisma.StringNullableFilter<"Order"> | string | null
@@ -1074,6 +1095,7 @@ export type OrderCreateWithoutItemsInput = {
   id?: string
   sequence?: bigint | number
   orderNumber: string
+  idempotencyKey?: string | null
   accountId?: string | null
   accountEmail?: string | null
   status?: $Enums.OrderStatus
@@ -1104,6 +1126,7 @@ export type OrderUncheckedCreateWithoutItemsInput = {
   id?: string
   sequence?: bigint | number
   orderNumber: string
+  idempotencyKey?: string | null
   customerId?: string | null
   accountId?: string | null
   accountEmail?: string | null
@@ -1150,6 +1173,7 @@ export type OrderUpdateWithoutItemsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   sequence?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   orderNumber?: Prisma.StringFieldUpdateOperationsInput | string
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   accountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   accountEmail?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumOrderStatusFieldUpdateOperationsInput | $Enums.OrderStatus
@@ -1180,6 +1204,7 @@ export type OrderUncheckedUpdateWithoutItemsInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   sequence?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   orderNumber?: Prisma.StringFieldUpdateOperationsInput | string
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   customerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   accountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   accountEmail?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
@@ -1210,6 +1235,7 @@ export type OrderCreateManyCustomerInput = {
   id?: string
   sequence?: bigint | number
   orderNumber: string
+  idempotencyKey?: string | null
   accountId?: string | null
   accountEmail?: string | null
   status?: $Enums.OrderStatus
@@ -1239,6 +1265,7 @@ export type OrderUpdateWithoutCustomerInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   sequence?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   orderNumber?: Prisma.StringFieldUpdateOperationsInput | string
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   accountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   accountEmail?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumOrderStatusFieldUpdateOperationsInput | $Enums.OrderStatus
@@ -1269,6 +1296,7 @@ export type OrderUncheckedUpdateWithoutCustomerInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   sequence?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   orderNumber?: Prisma.StringFieldUpdateOperationsInput | string
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   accountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   accountEmail?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumOrderStatusFieldUpdateOperationsInput | $Enums.OrderStatus
@@ -1299,6 +1327,7 @@ export type OrderUncheckedUpdateManyWithoutCustomerInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   sequence?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   orderNumber?: Prisma.StringFieldUpdateOperationsInput | string
+  idempotencyKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   accountId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   accountEmail?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumOrderStatusFieldUpdateOperationsInput | $Enums.OrderStatus
@@ -1359,6 +1388,7 @@ export type OrderSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   id?: boolean
   sequence?: boolean
   orderNumber?: boolean
+  idempotencyKey?: boolean
   customerId?: boolean
   accountId?: boolean
   accountEmail?: boolean
@@ -1392,6 +1422,7 @@ export type OrderSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensi
   id?: boolean
   sequence?: boolean
   orderNumber?: boolean
+  idempotencyKey?: boolean
   customerId?: boolean
   accountId?: boolean
   accountEmail?: boolean
@@ -1423,6 +1454,7 @@ export type OrderSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensi
   id?: boolean
   sequence?: boolean
   orderNumber?: boolean
+  idempotencyKey?: boolean
   customerId?: boolean
   accountId?: boolean
   accountEmail?: boolean
@@ -1454,6 +1486,7 @@ export type OrderSelectScalar = {
   id?: boolean
   sequence?: boolean
   orderNumber?: boolean
+  idempotencyKey?: boolean
   customerId?: boolean
   accountId?: boolean
   accountEmail?: boolean
@@ -1480,7 +1513,7 @@ export type OrderSelectScalar = {
   updatedAt?: boolean
 }
 
-export type OrderOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "sequence" | "orderNumber" | "customerId" | "accountId" | "accountEmail" | "status" | "paymentStatus" | "paymentMethod" | "deliveryMethod" | "subtotal" | "discount" | "shipping" | "tax" | "total" | "currency" | "shippingAddress" | "billingAddress" | "customerName" | "customerEmail" | "customerPhone" | "couponCode" | "notes" | "adminNotes" | "estimatedDelivery" | "createdAt" | "updatedAt", ExtArgs["result"]["order"]>
+export type OrderOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "sequence" | "orderNumber" | "idempotencyKey" | "customerId" | "accountId" | "accountEmail" | "status" | "paymentStatus" | "paymentMethod" | "deliveryMethod" | "subtotal" | "discount" | "shipping" | "tax" | "total" | "currency" | "shippingAddress" | "billingAddress" | "customerName" | "customerEmail" | "customerPhone" | "couponCode" | "notes" | "adminNotes" | "estimatedDelivery" | "createdAt" | "updatedAt", ExtArgs["result"]["order"]>
 export type OrderInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   customer?: boolean | Prisma.Order$customerArgs<ExtArgs>
   items?: boolean | Prisma.Order$itemsArgs<ExtArgs>
@@ -1503,6 +1536,7 @@ export type $OrderPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs 
     id: string
     sequence: bigint
     orderNumber: string
+    idempotencyKey: string | null
     customerId: string | null
     accountId: string | null
     accountEmail: string | null
@@ -1955,6 +1989,7 @@ export interface OrderFieldRefs {
   readonly id: Prisma.FieldRef<"Order", 'String'>
   readonly sequence: Prisma.FieldRef<"Order", 'BigInt'>
   readonly orderNumber: Prisma.FieldRef<"Order", 'String'>
+  readonly idempotencyKey: Prisma.FieldRef<"Order", 'String'>
   readonly customerId: Prisma.FieldRef<"Order", 'String'>
   readonly accountId: Prisma.FieldRef<"Order", 'String'>
   readonly accountEmail: Prisma.FieldRef<"Order", 'String'>

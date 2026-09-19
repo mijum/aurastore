@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import type { Response } from 'express';
-import type { AdminUser, ProductStatus } from '../../generated/prisma/client.js';
+import type { AdminUser, Customer, ProductStatus } from '../../generated/prisma/client.js';
 import { env, isProduction } from './config.js';
-import type { AdminClaims } from './types.js';
+import type { AdminClaims, CustomerClaims } from './types.js';
 
 export const ok = <T>(res: Response, data: T, message = 'Success', status = 200) =>
   res.status(status).json({ success: true, data, message });
@@ -31,7 +31,7 @@ export const createRefreshToken = (
   );
 
 export const setAuthCookies = (res: Response, accessToken: string, refreshToken: string) => {
-  const sameSite = isProduction ? ('none' as const) : ('lax' as const);
+  const sameSite = 'lax' as const;
   const secure = isProduction;
   const base = { httpOnly: true, secure, sameSite, path: '/' };
   res.cookie('aura_admin_access', accessToken, { ...base, maxAge: 15 * 60 * 1000 });
@@ -39,10 +39,42 @@ export const setAuthCookies = (res: Response, accessToken: string, refreshToken:
 };
 
 export const clearAuthCookies = (res: Response) => {
-  const sameSite = isProduction ? ('none' as const) : ('lax' as const);
+  const sameSite = 'lax' as const;
   const secure = isProduction;
   res.clearCookie('aura_admin_access', { path: '/', sameSite, secure });
   res.clearCookie('aura_admin_refresh', { path: '/', sameSite, secure });
+};
+
+export const createCustomerAccessToken = (customer: Pick<Customer, 'id' | 'email'>) =>
+  jwt.sign(
+    { sub: customer.id, email: customer.email, type: 'customer_access' } satisfies CustomerClaims,
+    env.JWT_ACCESS_SECRET,
+    { expiresIn: '15m' }
+  );
+
+export const createCustomerRefreshToken = (
+  customer: Pick<Customer, 'id' | 'email'>,
+  sessionId: string
+) =>
+  jwt.sign(
+    { sub: customer.id, email: customer.email, type: 'customer_refresh', sessionId } satisfies CustomerClaims,
+    env.JWT_REFRESH_SECRET,
+    { expiresIn: '14d' }
+  );
+
+export const setCustomerAuthCookies = (res: Response, accessToken: string, refreshToken: string) => {
+  const sameSite = 'lax' as const;
+  const secure = isProduction;
+  const base = { httpOnly: true, secure, sameSite, path: '/' };
+  res.cookie('aura_customer_access', accessToken, { ...base, maxAge: 15 * 60 * 1000 });
+  res.cookie('aura_customer_refresh', refreshToken, { ...base, maxAge: 14 * 24 * 60 * 60 * 1000 });
+};
+
+export const clearCustomerAuthCookies = (res: Response) => {
+  const sameSite = 'lax' as const;
+  const secure = isProduction;
+  res.clearCookie('aura_customer_access', { path: '/', sameSite, secure });
+  res.clearCookie('aura_customer_refresh', { path: '/', sameSite, secure });
 };
 
 type ProductWithRelations = {
@@ -51,12 +83,12 @@ type ProductWithRelations = {
   featured: boolean; isNew: boolean; isBestSeller: boolean; rating: unknown; reviewCount: number;
   details: unknown; specifications: unknown; sizes: unknown; colors: unknown; tags: string[];
   category: { id: string; name: string; slug: string };
-  images: Array<{ id: string; url: string; altText: string | null; position: number; isPrimary: boolean }>;
+  images: Array<{ id: string; url: string; storagePath?: string | null; altText: string | null; position: number; isPrimary: boolean }>;
   inventory: { stockQuantity: number; reservedQuantity: number; lowStockThreshold: number } | null;
   createdAt: Date; updatedAt: Date;
 };
 
-export const productDto = (product: ProductWithRelations) => {
+export const publicProductDto = (product: ProductWithRelations) => {
   const sellingPrice = Number(product.price);
   const compareAtPrice = product.compareAtPrice == null ? undefined : Number(product.compareAtPrice);
   const available = Math.max(0, (product.inventory?.stockQuantity || 0) - (product.inventory?.reservedQuantity || 0));
@@ -69,7 +101,6 @@ export const productDto = (product: ProductWithRelations) => {
     categoryId: product.category.id,
     price: compareAtPrice ?? sellingPrice,
     discountPrice: compareAtPrice ? sellingPrice : undefined,
-    costPrice: product.costPrice == null ? undefined : Number(product.costPrice),
     rating: Number(product.rating),
     reviewCount: product.reviewCount,
     description: product.description,
@@ -77,11 +108,7 @@ export const productDto = (product: ProductWithRelations) => {
     details: Array.isArray(product.details) ? product.details : [],
     specifications: product.specifications && typeof product.specifications === 'object' ? product.specifications : {},
     stock: available,
-    stockQuantity: product.inventory?.stockQuantity || 0,
-    reservedQuantity: product.inventory?.reservedQuantity || 0,
-    lowStockThreshold: product.inventory?.lowStockThreshold || 5,
     images: product.images.sort((a, b) => a.position - b.position).map((image) => image.url),
-    imageRecords: product.images,
     sizes: Array.isArray(product.sizes) ? product.sizes : [],
     colors: Array.isArray(product.colors) ? product.colors : [],
     featured: product.featured,
@@ -95,6 +122,20 @@ export const productDto = (product: ProductWithRelations) => {
     updatedAt: product.updatedAt,
   };
 };
+
+export const adminProductDto = (product: ProductWithRelations) => {
+  const base = publicProductDto(product);
+  return {
+    ...base,
+    costPrice: product.costPrice == null ? undefined : Number(product.costPrice),
+    stockQuantity: product.inventory?.stockQuantity || 0,
+    reservedQuantity: product.inventory?.reservedQuantity || 0,
+    lowStockThreshold: product.inventory?.lowStockThreshold || 5,
+    imageRecords: product.images,
+  };
+};
+
+export const productDto = adminProductDto;
 
 export const productInclude = {
   category: { select: { id: true, name: true, slug: true } },

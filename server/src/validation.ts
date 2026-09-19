@@ -3,13 +3,14 @@ import { CouponType, OrderStatus, PaymentStatus, ProductStatus } from '../../gen
 
 export const paginationSchema = z.object({
   page: z.coerce.number().int().positive().default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(20),
+  limit: z.coerce.number().int().min(1).max(500).default(20),
 });
 
 const colorSchema = z.object({ name: z.string().min(1), hex: z.string().regex(/^#[0-9a-fA-F]{6}$/) });
 const imageSchema = z.object({
   url: z.string().min(1),
-  altText: z.string().optional(),
+  storagePath: z.string().optional().nullable(),
+  altText: z.string().optional().nullable(),
   position: z.number().int().nonnegative().default(0),
   isPrimary: z.boolean().default(false),
 });
@@ -46,6 +47,12 @@ export const categoryInputSchema = z.object({
   image: z.string().trim().optional().nullable(),
   active: z.boolean().default(true),
   parentId: z.string().optional().nullable(),
+});
+
+export const customerInputSchema = z.object({
+  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(100),
+  email: z.string().trim().email('Valid email is required').transform((v) => v.toLowerCase()),
+  phone: z.string().trim().max(30).optional().nullable(),
 });
 
 export const couponInputSchema = z.object({

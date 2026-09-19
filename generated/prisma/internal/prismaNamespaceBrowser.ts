@@ -59,6 +59,8 @@ export const ModelName = {
   Inventory: 'Inventory',
   InventoryAdjustment: 'InventoryAdjustment',
   Customer: 'Customer',
+  CustomerSession: 'CustomerSession',
+  ProductReview: 'ProductReview',
   Address: 'Address',
   Order: 'Order',
   OrderItem: 'OrderItem',
@@ -156,6 +158,7 @@ export const ProductImageScalarFieldEnum = {
   id: 'id',
   productId: 'productId',
   url: 'url',
+  storagePath: 'storagePath',
   altText: 'altText',
   position: 'position',
   isPrimary: 'isPrimary',
@@ -197,11 +200,40 @@ export const CustomerScalarFieldEnum = {
   name: 'name',
   email: 'email',
   phone: 'phone',
+  passwordHash: 'passwordHash',
+  active: 'active',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
 } as const
 
 export type CustomerScalarFieldEnum = (typeof CustomerScalarFieldEnum)[keyof typeof CustomerScalarFieldEnum]
+
+
+export const CustomerSessionScalarFieldEnum = {
+  id: 'id',
+  customerId: 'customerId',
+  refreshTokenHash: 'refreshTokenHash',
+  expiresAt: 'expiresAt',
+  createdAt: 'createdAt',
+  revokedAt: 'revokedAt'
+} as const
+
+export type CustomerSessionScalarFieldEnum = (typeof CustomerSessionScalarFieldEnum)[keyof typeof CustomerSessionScalarFieldEnum]
+
+
+export const ProductReviewScalarFieldEnum = {
+  id: 'id',
+  productId: 'productId',
+  customerId: 'customerId',
+  userName: 'userName',
+  rating: 'rating',
+  comment: 'comment',
+  verifiedPurchase: 'verifiedPurchase',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type ProductReviewScalarFieldEnum = (typeof ProductReviewScalarFieldEnum)[keyof typeof ProductReviewScalarFieldEnum]
 
 
 export const AddressScalarFieldEnum = {
@@ -227,6 +259,7 @@ export const OrderScalarFieldEnum = {
   id: 'id',
   sequence: 'sequence',
   orderNumber: 'orderNumber',
+  idempotencyKey: 'idempotencyKey',
   customerId: 'customerId',
   accountId: 'accountId',
   accountEmail: 'accountEmail',

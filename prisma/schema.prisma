@@ -128,6 +128,7 @@ model Product {
   inventory          Inventory?
   orderItems         OrderItem[]
   inventoryHistory  InventoryAdjustment[]
+  reviews            ProductReview[]
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
 
@@ -140,16 +141,18 @@ model Product {
 }
 
 model ProductImage {
-  id        String   @id @default(cuid())
-  productId String
-  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  url       String
-  altText   String?
-  position  Int      @default(0)
-  isPrimary Boolean  @default(false)
-  createdAt DateTime @default(now())
+  id          String   @id @default(cuid())
+  productId   String
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  url         String
+  storagePath String?
+  altText     String?
+  position    Int      @default(0)
+  isPrimary   Boolean  @default(false)
+  createdAt   DateTime @default(now())
 
   @@index([productId, position])
+  @@index([storagePath])
 }
 
 model Inventory {
@@ -180,17 +183,51 @@ model InventoryAdjustment {
 }
 
 model Customer {
-  id        String    @id @default(cuid())
-  name      String
-  email     String    @unique
-  phone     String?
-  orders    Order[]
-  addresses Address[]
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  id           String            @id @default(cuid())
+  name         String
+  email        String            @unique
+  phone        String?
+  passwordHash String?
+  active       Boolean           @default(true)
+  orders       Order[]
+  addresses    Address[]
+  sessions     CustomerSession[]
+  reviews      ProductReview[]
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
 
   @@index([email])
   @@index([createdAt])
+}
+
+model CustomerSession {
+  id               String    @id @default(cuid())
+  customerId       String
+  customer         Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  refreshTokenHash String    @unique
+  expiresAt        DateTime
+  createdAt        DateTime  @default(now())
+  revokedAt        DateTime?
+
+  @@index([customerId])
+  @@index([expiresAt])
+}
+
+model ProductReview {
+  id               String    @id @default(cuid())
+  productId        String
+  product          Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  customerId       String?
+  customer         Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  userName         String
+  rating           Int
+  comment          String    @db.Text
+  verifiedPurchase Boolean   @default(false)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([productId])
+  @@index([customerId])
 }
 
 model Address {
@@ -216,6 +253,7 @@ model Order {
   id               String        @id @default(cuid())
   sequence         BigInt        @unique @default(autoincrement())
   orderNumber      String        @unique
+  idempotencyKey   String?       @unique
   customerId       String?
   customer         Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
   accountId        String?
@@ -244,6 +282,7 @@ model Order {
   updatedAt        DateTime      @updatedAt
 
   @@index([orderNumber])
+  @@index([idempotencyKey])
   @@index([customerId])
   @@index([accountId])
   @@index([accountEmail])

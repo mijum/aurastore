@@ -6,7 +6,7 @@ AuraStore is a full-stack e-commerce application featuring a React storefront (V
 
 - Node.js 20+
 - npm 10+
-- PostgreSQL 15+ (Local, Docker, Neon, Supabase, or any compatible PostgreSQL provider)
+- PostgreSQL 15+ (Local, Docker, Neon, or any compatible PostgreSQL provider)
 
 ## Quick Start
 
@@ -59,7 +59,7 @@ You can also run them independently via `npm run dev:server` and `npm run dev:we
 
 | Variable | Description |
 | --- | --- |
-| `DATABASE_URL` | PostgreSQL connection string (supports Neon, Supabase, and local Postgres) |
+| `DATABASE_URL` | PostgreSQL connection string (supports Neon and local Postgres) |
 | `JWT_ACCESS_SECRET` | Secret key for signing short-lived access tokens (min. 32 characters) |
 | `JWT_REFRESH_SECRET` | Secret key for signing rotating refresh tokens (min. 32 characters) |
 | `ADMIN_EMAIL` | Administrator login email / username |
@@ -77,7 +77,7 @@ You can also run them independently via `npm run dev:server` and `npm run dev:we
 
 ### 1. Database & Connection Pooling
 - **Prisma with `@prisma/adapter-pg`**: Configured with a dedicated `pg.Pool` instance in `server/src/db.ts` to manage connection limits, timeouts, and idle connections.
-- **Serverless Database Compatibility**: Optimized for cloud databases (such as Neon and Supabase) by preventing cold-start transaction timeouts.
+- **Serverless Database Compatibility**: Optimized for cloud databases (such as Neon) by preventing cold-start transaction timeouts.
 - **Concurrent Read Queries**: High-throughput read endpoints (dashboard metrics, product catalog, orders, and customer queries) utilize non-blocking `Promise.all` rather than wrapping read-only queries in serializable database transactions.
 
 ### 2. Authentication & Authorization

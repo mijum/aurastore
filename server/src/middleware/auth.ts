@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { AdminRole } from '../../../generated/prisma/client.js';
 import { env } from '../config.js';
-import type { AdminClaims } from '../types.js';
+import type { AdminClaims, CustomerClaims } from '../types.js';
 import { fail } from '../utils.js';
 
 export const requireAdmin = (req: Request, res: Response, next: NextFunction) => {
@@ -25,3 +25,34 @@ export const requireRole = (...roles: AdminRole[]) =>
     if (!req.admin || !roles.includes(req.admin.role)) return fail(res, 'Insufficient permissions', 403);
     next();
   };
+
+export const requireCustomer = (req: Request, res: Response, next: NextFunction) => {
+  const header = req.headers?.authorization;
+  const bearerToken = header && header.startsWith('Bearer ') ? header.slice(7).trim() : undefined;
+  const token = req.cookies?.aura_customer_access || bearerToken;
+  if (!token) return fail(res, 'Customer authentication required', 401);
+  try {
+    const claims = jwt.verify(token, env.JWT_ACCESS_SECRET) as CustomerClaims;
+    if (claims.type !== 'customer_access') return fail(res, 'Invalid customer session', 401);
+    req.customer = claims;
+    next();
+  } catch {
+    return fail(res, 'Customer session expired', 401);
+  }
+};
+
+export const optionalCustomer = (req: Request, _res: Response, next: NextFunction) => {
+  const header = req.headers?.authorization;
+  const bearerToken = header && header.startsWith('Bearer ') ? header.slice(7).trim() : undefined;
+  const token = req.cookies?.aura_customer_access || bearerToken;
+  if (!token) return next();
+  try {
+    const claims = jwt.verify(token, env.JWT_ACCESS_SECRET) as CustomerClaims;
+    if (claims.type === 'customer_access') {
+      req.customer = claims;
+    }
+  } catch {
+    // Session token invalid or expired; continue as guest
+  }
+  next();
+};

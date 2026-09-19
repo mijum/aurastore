@@ -12,6 +12,7 @@ const schema = z.object({
   ADMIN_EMAIL: z.string().default('tech@demo.com'),
   ADMIN_PASSWORD: z.string().default('Tawhid'),
   ADMIN_NAME: z.string().default('Tawhid'),
+  STORAGE_PROVIDER: z.enum(['local']).default('local'),
 });
 
 export const env = schema.parse(process.env);

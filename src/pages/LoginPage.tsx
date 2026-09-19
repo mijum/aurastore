@@ -25,7 +25,7 @@ export const LoginPage: React.FC = () => {
     }
   }, [currentUser, navigate]);
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
 
@@ -34,7 +34,7 @@ export const LoginPage: React.FC = () => {
       return;
     }
 
-    const res = login(email, password, rememberMe);
+    const res = await login(email, password, rememberMe);
     if (res.success) {
       navigate(from, { replace: true });
     } else {
@@ -49,7 +49,7 @@ export const LoginPage: React.FC = () => {
       return;
     }
     setForgotModalOpen(false);
-    addToast('Password reset link sent to ' + resetEmail, 'success');
+    addToast('Password reset link requested. If an account exists for ' + resetEmail + ', recovery instructions will be dispatched.', 'info');
   };
 
   return (

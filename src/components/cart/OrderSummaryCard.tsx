@@ -8,6 +8,7 @@ import { Link, useNavigate } from 'react-router-dom';
 interface OrderSummaryCardProps {
   showCheckoutButton?: boolean;
   onCheckoutClick?: () => void | Promise<void>;
+  onBeforeCheckout?: () => boolean;
   customActionText?: string;
   isProcessing?: boolean;
   disabled?: boolean;
@@ -16,6 +17,7 @@ interface OrderSummaryCardProps {
 export const OrderSummaryCard: React.FC<OrderSummaryCardProps> = ({
   showCheckoutButton = true,
   onCheckoutClick,
+  onBeforeCheckout,
   customActionText = 'Proceed to Checkout',
   isProcessing = false,
   disabled = false,
@@ -31,68 +33,91 @@ export const OrderSummaryCard: React.FC<OrderSummaryCardProps> = ({
     selectedDeliveryMethod,
   } = useStore();
 
+  // Ensure any orphaned animation DOM elements are completely cleaned up
+  const cleanupAnimationArtifacts = () => {
+    document.querySelectorAll('.order-flower-bloom, .order-button-flyer, .checkout-flower-bloom, .checkout-button-flyer, .cart-flower-bloom, .cart-button-flyer').forEach(el => el.remove());
+    document.querySelectorAll('.order-trigger-launching, .checkout-trigger-launching, .cart-trigger-launching').forEach(el => {
+      el.classList.remove('order-trigger-launching', 'checkout-trigger-launching', 'cart-trigger-launching');
+    });
+  };
+
+  React.useEffect(() => {
+    return () => {
+      cleanupAnimationArtifacts();
+    };
+  }, []);
+
   const handleCheckoutTransition = (event: React.MouseEvent<HTMLElement>) => {
+    // Check validation / pre-condition before launching animation
+    if (onBeforeCheckout && !onBeforeCheckout()) {
+      event.preventDefault();
+      return;
+    }
+
+    // 1. Order Confirmation (Place Order Now on Checkout page)
     if (customActionText === 'Place Order Now') {
       event.preventDefault();
       const button = event.currentTarget;
-      if (button.classList.contains('place-order-trigger-launching')) return;
+      if (button.classList.contains('order-trigger-launching') || isProcessing || disabled) return;
 
       const rect = button.getBoundingClientRect();
+      const flyer = document.createElement('span');
+      flyer.className = 'order-button-flyer';
+      flyer.setAttribute('aria-hidden', 'true');
+      flyer.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg>';
+
       const flyX = window.innerWidth / 2 - (rect.left + rect.width / 2);
       const flyY = window.innerHeight / 2 - (rect.top + rect.height / 2);
-      const flyer = document.createElement('span');
-      flyer.className = 'place-order-globe-flyer';
-      flyer.setAttribute('aria-hidden', 'true');
-      flyer.innerHTML = '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="29"/><path d="M10 25c8-4 11-12 20-11 5 1 4 7 10 8 5 1 9-3 14 1l6 7c-8 4-14 2-18 8-3 4 0 9-5 15l-9 7c-4-8 0-14-6-18-5-3-11-1-15-7l3-10Z"/></svg>';
+      flyer.style.setProperty('--order-fly-x', `${flyX}px`);
+      flyer.style.setProperty('--order-fly-y', `${flyY}px`);
+      flyer.style.setProperty('--order-fly-mid-x', `${flyX * 0.55}px`);
+      flyer.style.setProperty('--order-fly-mid-y', `${flyY * 0.55 - 36}px`);
       flyer.style.left = `${rect.left + rect.width / 2}px`;
       flyer.style.top = `${rect.top + rect.height / 2}px`;
-      flyer.style.setProperty('--globe-fly-x', `${flyX}px`);
-      flyer.style.setProperty('--globe-fly-y', `${flyY}px`);
-      flyer.style.setProperty('--globe-fly-mid-x', `${flyX * 0.55}px`);
-      flyer.style.setProperty('--globe-fly-mid-y', `${flyY * 0.55 - 38}px`);
 
       document.body.appendChild(flyer);
-      button.classList.add('place-order-trigger-launching');
+      button.classList.add('order-trigger-launching');
+
+      // Start order processing concurrently
+      const actionPromise = Promise.resolve().then(() => onCheckoutClick?.());
 
       window.setTimeout(() => {
         flyer.remove();
-        const globe = document.createElement('span');
-        globe.className = 'place-order-globe-cover';
-        globe.setAttribute('aria-hidden', 'true');
-        globe.innerHTML = `
-          <span class="place-order-globe-ring"></span>
-          <span class="place-order-globe-shape">
-            <svg viewBox="0 0 240 240" focusable="false">
+        const bloom = document.createElement('span');
+        bloom.className = 'order-flower-bloom';
+        bloom.setAttribute('aria-hidden', 'true');
+        bloom.innerHTML = `
+          <span class="order-flower-halo"></span>
+          <span class="order-flower-petals">
+            <svg viewBox="-120 -120 240 240" focusable="false">
               <defs>
-                <radialGradient id="place-order-globe-ocean" cx="35%" cy="28%" r="72%">
-                  <stop offset="0" stop-color="#67e8f9" />
-                  <stop offset="0.38" stop-color="#0ea5e9" />
-                  <stop offset="0.72" stop-color="#2563eb" />
-                  <stop offset="1" stop-color="#172554" />
-                </radialGradient>
-                <linearGradient id="place-order-globe-land" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0" stop-color="#a7f3d0" />
-                  <stop offset="1" stop-color="#22d3ee" />
+                <linearGradient id="order-flower-gradient" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#6ee7b7" />
+                  <stop offset="100%" stop-color="#059669" />
                 </linearGradient>
               </defs>
-              <circle class="place-order-globe-ocean" cx="120" cy="120" r="116" />
-              <path class="place-order-globe-land" d="M28 74c17-2 22-19 40-25 14-5 31 1 39 12 6 9 1 19 12 26 10 7 22-1 32 6 9 7 5 19 15 25 14 8 27-8 48 1-1 22-9 43-22 60-15-7-28-5-38 7-11 13-9 29-21 43-16 2-31 0-45-5 1-17 12-30 6-45-7-18-28-17-38-30-9-12-1-27-10-38-8-10-22-10-32-16-3-11-4-22 0-37Z" />
-              <path class="place-order-globe-cloud" d="M22 103c34-18 61-2 91-12 34-11 57-30 91-17M28 151c35-12 58 7 92-3 31-9 52-26 87-17" />
-              <ellipse class="place-order-globe-shine" cx="83" cy="68" rx="42" ry="28" />
+              ${Array.from({ length: 8 }, (_, index) => `<ellipse cx="0" cy="-48" rx="42" ry="76" transform="rotate(${index * 45})" />`).join('')}
             </svg>
+          </span>
+          <span class="order-flower-core">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg>
           </span>`;
-        document.body.appendChild(globe);
-        const action = Promise.resolve(onCheckoutClick?.());
+        document.body.appendChild(bloom);
 
         window.setTimeout(async () => {
-          await action;
-          globe.classList.add('place-order-globe-exit');
-          window.setTimeout(() => {
-            globe.remove();
-            button.classList.remove('place-order-trigger-launching');
-          }, 320);
-        }, 820);
-      }, 430);
+          bloom.classList.add('order-flower-exit');
+          try {
+            await actionPromise;
+          } catch {
+            // Error handled by onCheckoutClick
+          } finally {
+            window.setTimeout(() => {
+              bloom.remove();
+              button.classList.remove('order-trigger-launching');
+            }, 350);
+          }
+        }, 1500);
+      }, 500);
       return;
     }
 
@@ -101,49 +126,63 @@ export const OrderSummaryCard: React.FC<OrderSummaryCardProps> = ({
       return;
     }
 
+    // 2. Checkout (Proceed to Checkout on Cart page)
     event.preventDefault();
     const button = event.currentTarget;
-    if (button.classList.contains('checkout-trigger-launching')) return;
+    if (button.classList.contains('checkout-trigger-launching') || disabled) return;
 
     const rect = button.getBoundingClientRect();
-    const flyX = window.innerWidth / 2 - (rect.left + rect.width / 2);
-    const flyY = window.innerHeight / 2 - (rect.top + rect.height / 2);
     const flyer = document.createElement('span');
     flyer.className = 'checkout-button-flyer';
     flyer.setAttribute('aria-hidden', 'true');
-    flyer.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>';
-    flyer.style.left = `${rect.left + rect.width / 2}px`;
-    flyer.style.top = `${rect.top + rect.height / 2}px`;
+    flyer.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/><path d="m14 15 2 2 4-4"/></svg>';
+
+    const flyX = window.innerWidth / 2 - (rect.left + rect.width / 2);
+    const flyY = window.innerHeight / 2 - (rect.top + rect.height / 2);
     flyer.style.setProperty('--checkout-fly-x', `${flyX}px`);
     flyer.style.setProperty('--checkout-fly-y', `${flyY}px`);
     flyer.style.setProperty('--checkout-fly-mid-x', `${flyX * 0.55}px`);
-    flyer.style.setProperty('--checkout-fly-mid-y', `${flyY * 0.55 - 34}px`);
+    flyer.style.setProperty('--checkout-fly-mid-y', `${flyY * 0.55 - 36}px`);
+    flyer.style.left = `${rect.left + rect.width / 2}px`;
+    flyer.style.top = `${rect.top + rect.height / 2}px`;
 
     document.body.appendChild(flyer);
     button.classList.add('checkout-trigger-launching');
 
     window.setTimeout(() => {
       flyer.remove();
-      const boom = document.createElement('span');
-      boom.className = 'checkout-boom';
-      boom.setAttribute('aria-hidden', 'true');
-      boom.innerHTML = `
-        <span class="checkout-boom-shockwave"></span>
-        <span class="checkout-boom-burst"></span>
-        <span class="checkout-boom-core">BOOM!</span>`;
-      document.body.appendChild(boom);
+      const bloom = document.createElement('span');
+      bloom.className = 'checkout-flower-bloom';
+      bloom.setAttribute('aria-hidden', 'true');
+      bloom.innerHTML = `
+        <span class="checkout-flower-halo"></span>
+        <span class="checkout-flower-petals">
+          <svg viewBox="-120 -120 240 240" focusable="false">
+            <defs>
+              <linearGradient id="checkout-flower-gradient" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#c7d2fe" />
+                <stop offset="100%" stop-color="#4f46e5" />
+              </linearGradient>
+            </defs>
+            ${Array.from({ length: 8 }, (_, index) => `<ellipse cx="0" cy="-48" rx="42" ry="76" transform="rotate(${index * 45})" />`).join('')}
+          </svg>
+        </span>
+        <span class="checkout-flower-core">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/><path d="m14 15 2 2 4-4"/></svg>
+        </span>`;
+      document.body.appendChild(bloom);
 
       window.setTimeout(() => {
-        boom.classList.add('checkout-boom-exit');
+        bloom.classList.add('checkout-flower-exit');
         if (onCheckoutClick) onCheckoutClick();
         else navigate('/checkout');
 
         window.setTimeout(() => {
-          boom.remove();
+          bloom.remove();
           button.classList.remove('checkout-trigger-launching');
-        }, 300);
-      }, 760);
-    }, 420);
+        }, 350);
+      }, 1500);
+    }, 500);
   };
 
   return (

@@ -139,6 +139,16 @@ export const CheckoutPage: React.FC = () => {
     return Object.keys(errs).length === 0;
   };
 
+  const handleValidateBeforePlaceOrder = () => {
+    if (isSubmitting) return false;
+    const isValid = validateForm();
+    if (!isValid) {
+      addToast('Please fill in all required shipping fields correctly.', 'warning');
+      return false;
+    }
+    return true;
+  };
+
   const handlePlaceOrder = async () => {
     if (isSubmitting) return;
 
@@ -634,6 +644,7 @@ export const CheckoutPage: React.FC = () => {
           {/* Sticky Order Summary with "Place Order" CTA */}
           <OrderSummaryCard
             showCheckoutButton
+            onBeforeCheckout={handleValidateBeforePlaceOrder}
             onCheckoutClick={handlePlaceOrder}
             customActionText="Place Order Now"
             isProcessing={isSubmitting}

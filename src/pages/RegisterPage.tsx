@@ -56,11 +56,11 @@ export const RegisterPage: React.FC = () => {
     return Object.keys(errs).length === 0;
   };
 
-  const handleRegister = (e: React.FormEvent) => {
+  const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validate()) return;
 
-    const res = register(formData.name, formData.email, formData.phone, formData.password);
+    const res = await register(formData.name, formData.email, formData.phone, formData.password);
     if (res.success) {
       navigate('/account');
     } else {

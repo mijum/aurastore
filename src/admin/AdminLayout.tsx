@@ -1,4 +1,4 @@
-﻿import React, { useState } from 'react';
+import React, { useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { BarChart3, Boxes, ChevronRight, ClipboardList, FolderTree, LayoutDashboard, LogOut, Menu, PackageSearch, Settings, ShoppingBag, Store, Tags, UserCheck, Users, X } from 'lucide-react';
 import { useAdmin } from './AdminContext';
@@ -61,7 +61,63 @@ export function AdminLayout() {
   );
 }
 
-export function PageTitle({ title, description, action }: { title: string; description: string; action?: React.ReactNode }) {
-  return <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7"><div><div className="flex items-center gap-2 text-xs text-indigo-600 font-bold mb-2"><BarChart3 className="w-3.5 h-3.5" />AuraStore operations<ChevronRight className="w-3 h-3" /></div><h2 className="text-2xl sm:text-3xl font-black tracking-tight">{title}</h2><p className="text-sm text-slate-500 mt-1">{description}</p></div>{action}</div>;
+export interface BreadcrumbItem {
+  label: string;
+  href?: string;
 }
+
+export function PageTitle({
+  title,
+  description,
+  action,
+  breadcrumbs,
+}: {
+  title: string;
+  description: string;
+  action?: React.ReactNode;
+  breadcrumbs?: BreadcrumbItem[];
+}) {
+  return (
+    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7">
+      <div>
+        <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs font-bold mb-2 flex-wrap">
+          <Link
+            to="/admin"
+            className="inline-flex items-center gap-1.5 text-indigo-600 hover:text-indigo-800 transition-colors"
+            title="Return to Dashboard"
+          >
+            <BarChart3 className="w-3.5 h-3.5" />
+            <span>AuraStore operations</span>
+          </Link>
+          {breadcrumbs ? (
+            breadcrumbs.map((crumb, idx) => (
+              <React.Fragment key={idx}>
+                <ChevronRight className="w-3 h-3 text-slate-400 shrink-0" />
+                {crumb.href ? (
+                  <Link
+                    to={crumb.href}
+                    className="text-indigo-600 hover:text-indigo-800 hover:underline transition-colors"
+                  >
+                    {crumb.label}
+                  </Link>
+                ) : (
+                  <span className="text-slate-500 font-semibold">{crumb.label}</span>
+                )}
+              </React.Fragment>
+            ))
+          ) : (
+            <>
+              <ChevronRight className="w-3 h-3 text-slate-400 shrink-0" />
+              <span className="text-slate-500 font-semibold">{title}</span>
+            </>
+          )}
+        </nav>
+        <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900">{title}</h2>
+        <p className="text-sm text-slate-500 mt-1">{description}</p>
+      </div>
+      {action && <div className="shrink-0">{action}</div>}
+    </div>
+  );
+}
+
 

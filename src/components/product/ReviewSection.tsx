@@ -35,7 +35,7 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
     return counts;
   }, [reviews]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newComment.trim()) {
       addToast('Please write a review comment before submitting.', 'warning');
@@ -43,7 +43,7 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
     }
 
     setIsSubmitting(true);
-    submitReview(productId, newRating, newComment.trim(), userName.trim() || undefined);
+    await submitReview(productId, newRating, newComment.trim(), userName.trim() || undefined);
     setNewComment('');
     setIsSubmitting(false);
   };

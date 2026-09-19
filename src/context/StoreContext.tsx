@@ -1,4 +1,4 @@
-﻿import React, { createContext, useContext, useState, useEffect, useMemo, useRef, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef, ReactNode } from 'react';
 import {
   Product,
   CartItem,
@@ -17,7 +17,7 @@ import {
   ShippingSettings
 } from '../types';
 import { DEFAULT_SHIPPING_SETTINGS, INITIAL_PRODUCTS, VALID_COUPONS } from '../data/products';
-import { ApiError, publicApi } from '../services/api';
+import { ApiError, publicApi, customerAuthApi } from '../services/api';
 import { calculateShippingFee } from '../utils/shipping';
 
 interface StoreContextType {
@@ -70,9 +70,9 @@ interface StoreContextType {
 
   // Auth & Profile
   currentUser: User | null;
-  login: (email: string, password: string, rememberMe?: boolean) => { success: boolean; message: string };
-  register: (name: string, email: string, phone: string, password: string) => { success: boolean; message: string };
-  logout: () => void;
+  login: (email: string, password: string, rememberMe?: boolean) => Promise<{ success: boolean; message: string }>;
+  register: (name: string, email: string, phone: string, password: string) => Promise<{ success: boolean; message: string }>;
+  logout: () => Promise<void>;
   updateProfile: (updatedData: Partial<User>) => void;
   addAddress: (address: Omit<Address, 'id'>) => void;
   deleteAddress: (addressId: string) => void;
@@ -249,20 +249,51 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         return current ? [{ ...item, product: current }] : [];
       }));
     } catch (error) {
-      // Keep the storefront usable in local/demo mode when the API or database is unavailable.
-      setProducts(INITIAL_PRODUCTS);
-      setProductsError(null);
-      setCart((previous) => previous.flatMap((item) => {
-        const current = INITIAL_PRODUCTS.find((product) => product.id === item.productId);
-        return current ? [{ ...item, product: current }] : [];
-      }));
-      console.warn('Product API unavailable; using the bundled catalog.', error);
+      if (import.meta.env.PROD) {
+        setProducts([]);
+        setProductsError("Unable to load product catalog. Please verify your connection and try again.");
+      } else {
+        setProducts(INITIAL_PRODUCTS);
+        setProductsError("Live product API unavailable; running in development catalog mode.");
+        setCart((previous) => previous.flatMap((item) => {
+          const current = INITIAL_PRODUCTS.find((product) => product.id === item.productId);
+          return current ? [{ ...item, product: current }] : [];
+        }));
+        console.warn('Product API unavailable; using the bundled catalog.', error);
+      }
     } finally {
       setProductsLoading(false);
     }
   };
 
   useEffect(() => { void refreshProducts(); }, []);
+
+  // Restore authenticated customer session from HttpOnly cookies on mount
+  useEffect(() => {
+    let cancelled = false;
+    customerAuthApi.me()
+      .then((res) => {
+        if (cancelled) return;
+        if (res.customer) {
+          const c = res.customer;
+          setCurrentUser((prev) => ({
+            id: c.id,
+            name: c.name,
+            email: c.email,
+            phone: c.phone || '',
+            joinedDate: c.createdAt ? c.createdAt.split('T')[0] : '2026-01-01',
+            avatar: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(c.name)}`,
+            addresses: prev?.addresses || [],
+          }));
+        }
+      })
+      .catch(() => {
+        // Not authenticated or expired session cookie
+        if (cancelled) return;
+      });
+    return () => { cancelled = true; };
+  }, []);
+
   useEffect(() => {
     void publicApi.shippingSettings().then(setShippingSettings).catch((error) => console.warn('Using default shipping settings.', error));
   }, []);
@@ -340,45 +371,43 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     return products.find((p) => p.id === id);
   };
 
-  const submitReview = (productId: string, rating: number, comment: string, userName?: string) => {
-    const author = userName || currentUser?.name || 'Guest Shopper';
-    const isVerifiedPurchase = Boolean(
-      currentUser &&
-      orders.some(
-        (order) =>
-          order.userId === currentUser.id &&
-          order.items.some((item) => item.productId === productId)
-      )
-    );
-    const newReview = {
-      id: `rev-${Date.now()}`,
-      userName: author,
-      rating,
-      date: new Date().toISOString().split('T')[0],
-      comment,
-      verifiedPurchase: isVerifiedPurchase,
-    };
+  const submitReview = async (productId: string, rating: number, comment: string, userName?: string) => {
+    try {
+      const author = userName || currentUser?.name || 'Customer';
+      const createdReview = await publicApi.submitReview(productId, rating, comment);
+      const newReview = {
+        id: createdReview?.id || `rev-${Date.now()}`,
+        userName: createdReview?.userName || author,
+        rating: createdReview?.rating ?? rating,
+        date: createdReview?.createdAt ? createdReview.createdAt.split('T')[0] : new Date().toISOString().split('T')[0],
+        comment: createdReview?.comment || comment,
+        verifiedPurchase: Boolean(createdReview?.verifiedPurchase),
+      };
 
-    setProducts((prev) =>
-      prev.map((prod) => {
-        if (prod.id === productId) {
-          const updatedReviews = [newReview, ...prod.reviews];
-          const newReviewCount = prod.reviewCount + 1;
-          const newAvgRating = Number(
-            ((prod.rating * prod.reviewCount + rating) / newReviewCount).toFixed(1)
-          );
-          return {
-            ...prod,
-            reviews: updatedReviews,
-            reviewCount: newReviewCount,
-            rating: newAvgRating,
-          };
-        }
-        return prod;
-      })
-    );
+      setProducts((prev) =>
+        prev.map((prod) => {
+          if (prod.id === productId) {
+            const updatedReviews = [newReview, ...(prod.reviews || [])];
+            const newReviewCount = (prod.reviewCount || 0) + 1;
+            const newAvgRating = Number(
+              (((prod.rating || 5) * (prod.reviewCount || 0) + rating) / newReviewCount).toFixed(1)
+            );
+            return {
+              ...prod,
+              reviews: updatedReviews,
+              reviewCount: newReviewCount,
+              rating: newAvgRating,
+            };
+          }
+          return prod;
+        })
+      );
 
-    addToast('Thank you! Your review has been published.', 'success');
+      addToast('Thank you! Your verified review has been submitted.', 'success');
+    } catch (err: any) {
+      const message = err?.message || 'Failed to submit review. Please try again.';
+      addToast(message, 'error');
+    }
   };
 
   // --- RECENTLY VIEWED ---
@@ -623,56 +652,64 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   };
 
   // --- AUTHENTICATION ---
-  const login = (email: string, password: string): { success: boolean; message: string } => {
-    const cleanEmail = email.trim().toLowerCase();
-    const foundUser = registeredUsers.find(
-      (u) => u.email.toLowerCase() === cleanEmail && u.password === password
-    );
-
-    if (!foundUser) {
-      return { success: false, message: 'Invalid email or password. Check demo credentials below.' };
+  const login = async (email: string, password: string, _rememberMe?: boolean): Promise<{ success: boolean; message: string }> => {
+    try {
+      const res = await customerAuthApi.login({ email, password });
+      const c = res.customer;
+      const userProfile: User = {
+        id: c.id,
+        name: c.name,
+        email: c.email,
+        phone: c.phone || '',
+        joinedDate: c.createdAt ? c.createdAt.split('T')[0] : new Date().toISOString().split('T')[0],
+        avatar: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(c.name)}`,
+        addresses: [],
+      };
+      setCurrentUser(userProfile);
+      addToast(`Welcome back, ${userProfile.name}!`, 'success');
+      return { success: true, message: 'Login successful' };
+    } catch (err: any) {
+      const message = err?.message || 'Invalid email or password.';
+      return { success: false, message };
     }
-
-    const { password: _, ...userProfile } = foundUser;
-    setCurrentUser(userProfile as User);
-    addToast(`Welcome back, ${userProfile.name}!`, 'success');
-    return { success: true, message: 'Login successful' };
   };
 
-  const register = (
+  const register = async (
     name: string,
     email: string,
     phone: string,
     password: string
-  ): { success: boolean; message: string } => {
-    const cleanEmail = email.trim().toLowerCase();
-    const existing = registeredUsers.find((u) => u.email.toLowerCase() === cleanEmail);
-
-    if (existing) {
-      return { success: false, message: 'An account with this email address already exists.' };
+  ): Promise<{ success: boolean; message: string }> => {
+    try {
+      const res = await customerAuthApi.register({ name, email, phone, password });
+      const c = res.customer;
+      const userProfile: User = {
+        id: c.id,
+        name: c.name,
+        email: c.email,
+        phone: c.phone || '',
+        joinedDate: c.createdAt ? c.createdAt.split('T')[0] : new Date().toISOString().split('T')[0],
+        avatar: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(c.name)}`,
+        addresses: [],
+      };
+      setCurrentUser(userProfile);
+      addToast(`Welcome to AuraStore, ${name}! Your account is ready.`, 'success');
+      return { success: true, message: 'Registration successful' };
+    } catch (err: any) {
+      const message = err?.message || 'Registration failed.';
+      return { success: false, message };
     }
-
-    const newUser = {
-      id: `user-${Date.now()}`,
-      name: name.trim(),
-      email: cleanEmail,
-      phone: phone.trim(),
-      joinedDate: new Date().toISOString().split('T')[0],
-      password,
-      addresses: [],
-      avatar: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(name)}`,
-    };
-
-    setRegisteredUsers((prev) => [...prev, newUser]);
-    const { password: _, ...userProfile } = newUser;
-    setCurrentUser(userProfile as User);
-    addToast(`Welcome to AuraStore, ${name}! Your account is ready.`, 'success');
-    return { success: true, message: 'Registration successful' };
   };
 
-  const logout = () => {
-    setCurrentUser(null);
-    addToast('You have been safely logged out.', 'info');
+  const logout = async (): Promise<void> => {
+    try {
+      await customerAuthApi.logout();
+    } catch (err) {
+      console.warn('Logout API error:', err);
+    } finally {
+      setCurrentUser(null);
+      addToast('You have been safely logged out.', 'info');
+    }
   };
 
   const updateProfile = (updatedData: Partial<User>) => {
@@ -763,6 +800,7 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     }
 
     try {
+      const idempotencyKey = `aura-order-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
       const created = await publicApi.createOrder({
         accountId: currentUser?.id,
         accountEmail: currentUser?.email,
@@ -771,6 +809,7 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         couponCode: appliedCoupon?.code,
         deliveryMethod,
         paymentMethod,
+        idempotencyKey,
       });
       const newOrder = { ...created, status: 'Processing' as const, userId: currentUser?.id, guestId: currentUser ? undefined : guestId };
       setOrders((previous) => [newOrder, ...previous]);
@@ -779,62 +818,13 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       void refreshProducts();
       addToast(`Order #${newOrder.orderNumber} placed successfully!`, 'success');
       return { success: true, order: newOrder, message: 'Order created' };
-    } catch (error) {
-      const canUseLocalFallback = !(error instanceof ApiError) || error.status >= 500;
-      if (!canUseLocalFallback) {
-        return { success: false, message: error.message };
-      }
-
-      // Local/demo checkout fallback when the API database is unavailable.
-      const now = new Date();
-      const deliveryDays = deliveryMethod === 'express' ? 2 : 4;
-      const estimatedDelivery = new Date(now.getTime() + deliveryDays * 86400000);
-      const newOrder: Order = {
-        id: `local-order-${now.getTime()}`,
-        orderNumber: `AURA-${now.getFullYear()}-${String(now.getTime()).slice(-8)}`,
-        date: now.toISOString(),
-        userId: currentUser?.id,
-        guestId: currentUser ? undefined : guestId,
-        customerName: customerDetails.fullName,
-        customerEmail: customerDetails.email,
-        customerPhone: customerDetails.phone,
-        shippingAddress: {
-          streetAddress: customerDetails.streetAddress,
-          area: customerDetails.area,
-          city: customerDetails.city,
-          district: customerDetails.district,
-          postalCode: customerDetails.postalCode,
-          country: customerDetails.country,
-          deliveryRegion: customerDetails.deliveryRegion,
-        },
-        deliveryMethod,
-        paymentMethod,
-        items: cart.map((item) => ({
-          productId: item.productId,
-          productName: item.product.name,
-          productImage: item.product.images[0],
-          price: item.priceAtAddition,
-          quantity: item.quantity,
-          selectedSize: item.selectedSize,
-          selectedColor: item.selectedColor,
-          total: item.priceAtAddition * item.quantity,
-        })),
-        subtotal: cartSubtotal,
-        tax: cartTax,
-        shippingFee: cartShippingFee,
-        discount: cartDiscount,
-        couponCode: appliedCoupon?.code,
-        total: cartTotal,
-        status: 'Processing',
-        estimatedDelivery: estimatedDelivery.toISOString().split('T')[0],
-      };
-
-      setOrders((previous) => [newOrder, ...previous]);
-      clearCart();
-      setAppliedCoupon(null);
-      addToast(`Order #${newOrder.orderNumber} placed successfully!`, 'success');
-      console.warn('Order API unavailable; saved order locally.', error);
-      return { success: true, order: newOrder, message: 'Order saved locally' };
+    } catch (error: any) {
+      const message = error instanceof ApiError
+        ? error.message
+        : "We couldn't connect to the store right now. Your order has not been placed. Please try again.";
+      console.error('Order placement failed:', error);
+      addToast(message, 'error');
+      return { success: false, message };
     }
   };
 

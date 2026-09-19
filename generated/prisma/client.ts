@@ -82,6 +82,16 @@ export type InventoryAdjustment = Prisma.InventoryAdjustmentModel
  */
 export type Customer = Prisma.CustomerModel
 /**
+ * Model CustomerSession
+ * 
+ */
+export type CustomerSession = Prisma.CustomerSessionModel
+/**
+ * Model ProductReview
+ * 
+ */
+export type ProductReview = Prisma.ProductReviewModel
+/**
  * Model Address
  * 
  */

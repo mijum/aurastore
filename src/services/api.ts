@@ -1,4 +1,4 @@
-﻿import type { DeliveryMethod, Order, PaymentMethod, Product, ShippingSettings } from '../types';
+import type { DeliveryMethod, Order, PaymentMethod, Product, ShippingSettings } from '../types';
 
 type ApiEnvelope<T> = { success: boolean; data: T; message: string; details?: unknown };
 
@@ -17,6 +17,26 @@ export class ApiError extends Error {
 const API_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
 let authToken = typeof window !== 'undefined' ? localStorage.getItem('aura_admin_token') || '' : '';
+let cachedCsrfToken = '';
+
+export const getCsrfToken = async (): Promise<string> => {
+  if (typeof document !== 'undefined') {
+    const match = document.cookie.match(new RegExp('(^|;\\s*)aura_csrf_token=([^;]+)'));
+    if (match?.[2]) return decodeURIComponent(match[2]);
+  }
+  if (cachedCsrfToken) return cachedCsrfToken;
+  try {
+    const res = await fetch(`${API_URL}/api/csrf-token`, { credentials: 'include' });
+    const data = await res.json();
+    if (data?.data?.csrfToken) {
+      cachedCsrfToken = data.data.csrfToken;
+      return cachedCsrfToken;
+    }
+  } catch {
+    // Network or server offline
+  }
+  return '';
+};
 
 export const setAuthToken = (token: string | null) => {
   authToken = token || '';
@@ -38,17 +58,25 @@ async function request<T>(path: string, init: RequestInit = {}, retry = true): P
     authHeaders['Authorization'] = `Bearer ${authToken}`;
   }
 
+  const method = (init.method || 'GET').toUpperCase();
+  const mutating = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
+  const csrfHeaders: Record<string, string> = {};
+  if (mutating) {
+    const csrfToken = await getCsrfToken();
+    if (csrfToken) csrfHeaders['x-csrf-token'] = csrfToken;
+  }
+
   const response = await fetch(`${API_URL}${path}`, {
     ...init,
     credentials: 'include',
-    headers: { ...(isForm ? {} : { 'Content-Type': 'application/json' }), ...authHeaders, ...init.headers },
+    headers: { ...(isForm ? {} : { 'Content-Type': 'application/json' }), ...authHeaders, ...csrfHeaders, ...init.headers },
   });
 
   if (response.status === 401 && retry && path.startsWith('/api/admin/') && !path.includes('/auth/')) {
     const refreshed = await fetch(`${API_URL}/api/admin/auth/refresh`, {
       method: 'POST',
       credentials: 'include',
-      headers: authHeaders,
+      headers: { ...authHeaders, ...csrfHeaders },
     });
     if (refreshed.ok) {
       const data = (await refreshed.json().catch(() => null)) as ApiEnvelope<{ token?: string }>;
@@ -69,6 +97,32 @@ const query = (params: Record<string, string | number | boolean | undefined>) =>
   return value ? `?${value}` : '';
 };
 
+export type CustomerAuthResponse = {
+  customer: {
+    id: string;
+    name: string;
+    email: string;
+    phone?: string | null;
+    createdAt?: string;
+    updatedAt?: string;
+  };
+};
+
+export const customerAuthApi = {
+  register: (data: { name: string; email: string; phone?: string; password: string }) =>
+    request<CustomerAuthResponse>('/api/auth/register', { method: 'POST', body: JSON.stringify(data) }),
+  login: (data: { email: string; password: string }) =>
+    request<CustomerAuthResponse>('/api/auth/login', { method: 'POST', body: JSON.stringify(data) }),
+  me: () => request<CustomerAuthResponse>('/api/auth/me'),
+  logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
+  logoutAll: () => request<void>('/api/auth/logout-all', { method: 'POST' }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<void>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
+};
+
 export const publicApi = {
   products: (params: Record<string, string | number | boolean | undefined> = {}) =>
     request<{ items: Product[]; pagination: { page: number; limit: number; total: number; totalPages: number } }>(`/api/products${query(params)}`),
@@ -78,6 +132,17 @@ export const publicApi = {
   orderHistory: (accountId: string, accountEmail: string) =>
     request<Order[]>('/api/orders/history', {
       method: 'POST', body: JSON.stringify({ accountId, accountEmail }),
+    }),
+  trackOrder: (orderNumber: string, email: string) =>
+    request<Order>('/api/orders/track', {
+      method: 'POST',
+      body: JSON.stringify({ orderNumber, email }),
+    }),
+  reviews: (productId: string) => request<any[]>(`/api/products/${productId}/reviews`),
+  submitReview: (productId: string, rating: number, comment: string) =>
+    request<any>(`/api/products/${productId}/reviews`, {
+      method: 'POST',
+      body: JSON.stringify({ rating, comment }),
     }),
   validateCoupon: (code: string, subtotal: number) =>
     request<{ code: string; discount: number; type: 'PERCENTAGE' | 'FIXED'; value: number }>('/api/coupons/validate', {
@@ -91,7 +156,13 @@ export const publicApi = {
     couponCode?: string;
     deliveryMethod: DeliveryMethod;
     paymentMethod: PaymentMethod;
-  }) => request<Order>('/api/orders', { method: 'POST', body: JSON.stringify(payload) }),
+    idempotencyKey?: string;
+  }, idempotencyKey?: string) => {
+    const key = idempotencyKey || payload.idempotencyKey;
+    const headers: Record<string, string> = {};
+    if (key) headers['x-idempotency-key'] = key;
+    return request<Order>('/api/orders', { method: 'POST', body: JSON.stringify(payload), headers });
+  },
 };
 
 export const adminApi = {
@@ -118,7 +189,7 @@ export const adminApi = {
   upload: (files: FileList | File[]) => {
     const form = new FormData();
     Array.from(files).forEach((file) => form.append('images', file));
-    return request<Array<{ url: string; altText: string; position: number; isPrimary: boolean }>>('/api/admin/uploads', { method: 'POST', body: form });
+    return request<Array<{ url: string; storagePath?: string | null; altText: string; position: number; isPrimary: boolean }>>('/api/admin/uploads', { method: 'POST', body: form });
   },
   categories: () => request<any[]>('/api/admin/categories'),
   createCategory: (data: unknown) => request<any>('/api/admin/categories', { method: 'POST', body: JSON.stringify(data) }),
@@ -129,7 +200,12 @@ export const adminApi = {
   orders: (params: Record<string, string | number | boolean | undefined> = {}) => request<any>(`/api/admin/orders${query(params)}`),
   order: (id: string) => request<any>(`/api/admin/orders/${id}`),
   updateOrder: (id: string, data: unknown) => request<any>(`/api/admin/orders/${id}/status`, { method: 'PATCH', body: JSON.stringify(data) }),
+  deleteOrder: (id: string) => request<void>(`/api/admin/orders/${id}`, { method: 'DELETE' }),
   customers: (params: Record<string, string | number | boolean | undefined> = {}) => request<any>(`/api/admin/customers${query(params)}`),
+  customer: (id: string) => request<any>(`/api/admin/customers/${id}`),
+  createCustomer: (data: { name: string; email: string; phone?: string | null }) => request<any>('/api/admin/customers', { method: 'POST', body: JSON.stringify(data) }),
+  updateCustomer: (id: string, data: { name: string; email: string; phone?: string | null }) => request<any>(`/api/admin/customers/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteCustomer: (id: string) => request<void>(`/api/admin/customers/${id}`, { method: 'DELETE' }),
   coupons: () => request<any[]>('/api/admin/coupons'),
   createCoupon: (data: unknown) => request<any>('/api/admin/coupons', { method: 'POST', body: JSON.stringify(data) }),
   updateCoupon: (id: string, data: unknown) => request<any>(`/api/admin/coupons/${id}`, { method: 'PUT', body: JSON.stringify(data) }),

@@ -1,26 +1,73 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import { ZodError } from 'zod';
-import { env } from './config.js';
+import { env, isProduction } from './config.js';
 import { prisma } from './db.js';
 import { requireAdmin } from './middleware/auth.js';
 import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
+import { customerAuthRouter } from './routes/customerAuth.js';
 import { publicRouter } from './routes/public.js';
+import { csrfProtection, CSRF_COOKIE_NAME, generateCsrfToken, setCsrfCookie } from './middleware/csrf.js';
 import bcrypt from 'bcryptjs';
 import { AdminRole } from '../../generated/prisma/client.js';
 import { fail, ok } from './utils.js';
 
 const app = express();
 app.set('trust proxy', 1);
-app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 
-const allowedOrigins = [env.CLIENT_URL, 'http://localhost:5173'].filter(Boolean);
+// Security Headers via Helmet
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'", "'unsafe-inline'"],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https:', 'http:'],
+        connectSrc: ["'self'", env.CLIENT_URL, !isProduction && 'http://localhost:5173'].filter(Boolean) as string[],
+        frameSrc: ["'none'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+      },
+    },
+    crossOriginEmbedderPolicy: false,
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    hsts: isProduction ? { maxAge: 31536000, includeSubDomains: true, preload: true } : false,
+    frameguard: { action: 'deny' },
+    noSniff: true,
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+  })
+);
+
+// Observability: Request correlation ID & access logging
+app.use((req, res, next) => {
+  const requestId = (req.headers['x-request-id'] as string) || crypto.randomUUID();
+  req.requestId = requestId;
+  res.setHeader('x-request-id', requestId);
+
+  const start = Date.now();
+  res.on('finish', () => {
+    const duration = Date.now() - start;
+    if (req.path !== '/api/health') {
+      const timestamp = new Date().toISOString();
+      const ip = req.ip || req.socket.remoteAddress || 'unknown';
+      console.log(`[${timestamp}] [req:${requestId}] ${req.method} ${req.path} ${res.statusCode} ${duration}ms - IP:${ip}`);
+    }
+  });
+  next();
+});
+
+// CORS Configuration
+const allowedOrigins = [env.CLIENT_URL, !isProduction && 'http://localhost:5173'].filter(Boolean) as string[];
 app.use(
   cors({
     origin: (origin, callback) => {
@@ -30,17 +77,51 @@ app.use(
       return callback(new Error('Origin not allowed by CORS'));
     },
     credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-csrf-token', 'x-idempotency-key', 'x-request-id'],
   })
 );
+
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use(cookieParser());
 app.use('/uploads', express.static(path.resolve(env.UPLOAD_DIR), { maxAge: env.SERVER_ENV === 'production' ? '7d' : 0 }));
 
-app.use('/api/admin/auth', rateLimit({ windowMs: 15 * 60 * 1000, limit: 40, standardHeaders: true, legacyHeaders: false }), authRouter);
+// CSRF Protection
+app.use(csrfProtection);
+
+// CSRF Token retrieval endpoint
+app.get('/api/csrf-token', (req, res) => {
+  let token = req.cookies?.[CSRF_COOKIE_NAME];
+  if (!token) {
+    token = generateCsrfToken();
+    setCsrfCookie(res, token);
+  }
+  return ok(res, { csrfToken: token }, 'CSRF token initialized');
+});
+
+// Rate Limiters
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many authentication attempts. Please try again later.' },
+});
+
+const apiLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  limit: 240,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+// Routes
+app.use('/api/admin/auth', authLimiter, authRouter);
+app.use('/api/auth', authLimiter, customerAuthRouter);
 app.use('/api/admin', requireAdmin, adminRouter);
-app.use('/api', publicRouter);
+app.use('/api', apiLimiter, publicRouter);
+
 app.get('/api/health', async (_req, res) => {
   await prisma.$queryRaw`SELECT 1`;
   return ok(res, { database: 'connected', timestamp: new Date().toISOString() }, 'AuraStore API is healthy');
@@ -56,45 +137,55 @@ if (fs.existsSync(distPath)) {
   });
 }
 
+// Global safe error handler - NEVER leak stack traces
 app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  if (error instanceof ZodError) return fail(res, 'Invalid request', 422, error.flatten());
-  console.error(error);
+  if (error instanceof ZodError) return fail(res, 'Invalid request parameters', 422, error.flatten());
+  if (!isProduction) {
+    console.error(error);
+  } else {
+    console.error('[Error]', error instanceof Error ? error.message : 'Unknown error');
+  }
   return fail(res, 'An unexpected server error occurred', 500);
 });
 
-async function syncAdminAccount() {
+export async function syncAdminAccount() {
   const adminEmail = (env.ADMIN_EMAIL || 'tech@demo.com').trim().toLowerCase();
   const adminPassword = env.ADMIN_PASSWORD || 'Tawhid';
   const adminName = env.ADMIN_NAME || 'Tawhid';
 
   try {
-    const passwordHash = await bcrypt.hash(adminPassword, 12);
-    await prisma.adminUser.upsert({
-      where: { email: adminEmail },
-      update: { name: adminName, passwordHash, active: true },
-      create: {
-        name: adminName,
-        email: adminEmail,
-        passwordHash,
-        role: AdminRole.SUPER_ADMIN,
-        active: true,
-      },
-    });
-
-    if (adminEmail !== 'admin@aurastore.com') {
-      await prisma.adminUser.upsert({
-        where: { email: 'admin@aurastore.com' },
-        update: { passwordHash, active: true },
-        create: {
-          name: 'AuraStore Administrator',
-          email: 'admin@aurastore.com',
+    const existingAdminCount = await prisma.adminUser.count();
+    if (existingAdminCount === 0) {
+      const passwordHash = await bcrypt.hash(adminPassword, 12);
+      await prisma.adminUser.create({
+        data: {
+          name: adminName,
+          email: adminEmail,
           passwordHash,
           role: AdminRole.SUPER_ADMIN,
           active: true,
         },
       });
+      console.log(`[Auth] Initial root administrator created for ${adminEmail}`);
+      return;
     }
-    console.log(`[Auth] Administrator account synchronized for ${adminEmail}`);
+
+    const existingAdmin = await prisma.adminUser.findUnique({ where: { email: adminEmail } });
+    if (!existingAdmin) {
+      const passwordHash = await bcrypt.hash(adminPassword, 12);
+      await prisma.adminUser.create({
+        data: {
+          name: adminName,
+          email: adminEmail,
+          passwordHash,
+          role: AdminRole.SUPER_ADMIN,
+          active: true,
+        },
+      });
+      console.log(`[Auth] Administrator account provisioned for ${adminEmail}`);
+    } else {
+      console.log(`[Auth] Administrator account already exists for ${adminEmail}; credentials preserved.`);
+    }
   } catch (err) {
     console.error('[Auth] Notice: Could not sync admin credentials on startup:', err);
   }

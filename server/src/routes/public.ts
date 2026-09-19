@@ -1,9 +1,11 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { Prisma, ProductStatus, CouponType } from '../../../generated/prisma/client.js';
 import { prisma } from '../db.js';
-import { fail, ok, productDto, productInclude } from '../utils.js';
+import { fail, ok, publicProductDto, productInclude } from '../utils.js';
 import { orderInputSchema, paginationSchema } from '../validation.js';
 import { calculateShipping, shippingSettingsDto } from '../shipping.js';
+import { optionalCustomer, requireCustomer } from '../middleware/auth.js';
 
 export const publicRouter = Router();
 
@@ -54,7 +56,7 @@ publicRouter.get('/products', async (req, res) => {
   ]);
 
   return ok(res, {
-    items: items.map(productDto),
+    items: items.map(publicProductDto),
     pagination: { page: pagination.page, limit: pagination.limit, total, totalPages: Math.ceil(total / pagination.limit) },
   });
 });
@@ -65,7 +67,7 @@ publicRouter.get('/products/slug/:slug', async (req, res) => {
     include: productInclude,
   });
   if (!product) return fail(res, 'Product not found', 404);
-  return ok(res, productDto(product));
+  return ok(res, publicProductDto(product));
 });
 
 publicRouter.get('/products/:id', async (req, res) => {
@@ -74,7 +76,7 @@ publicRouter.get('/products/:id', async (req, res) => {
     include: productInclude,
   });
   if (!product) return fail(res, 'Product not found', 404);
-  return ok(res, productDto(product));
+  return ok(res, publicProductDto(product));
 });
 
 publicRouter.get('/categories', async (_req, res) => {
@@ -91,7 +93,7 @@ publicRouter.get('/categories/:slug/products', async (req, res) => {
   const category = await prisma.category.findUnique({ where: { slug: req.params.slug } });
   if (!category?.active) return fail(res, 'Category not found', 404);
   const products = await prisma.product.findMany({ where: { categoryId: category.id, status: ProductStatus.ACTIVE }, include: productInclude });
-  return ok(res, { category, items: products.map(productDto) });
+  return ok(res, { category, items: products.map(publicProductDto) });
 });
 
 publicRouter.post('/coupons/validate', async (req, res) => {
@@ -109,44 +111,30 @@ publicRouter.post('/coupons/validate', async (req, res) => {
   return ok(res, { code: coupon.code, discount: Math.min(subtotal, Math.round(discount)), type: coupon.type, value: Number(coupon.value) });
 });
 
-publicRouter.post('/orders/history', async (req, res) => {
-  const accountId = String(req.body?.accountId || '').trim();
-  const accountEmail = String(req.body?.accountEmail || '').trim().toLowerCase();
-  if (!accountId || !accountEmail || !accountEmail.includes('@')) {
-    return fail(res, 'Account identity is required', 422);
-  }
-
-  const orders = await prisma.order.findMany({
-    where: {
-      OR: [
-        { accountId },
-        { accountEmail: { equals: accountEmail, mode: 'insensitive' } },
-        { customerEmail: { equals: accountEmail, mode: 'insensitive' } },
-      ],
-    },
-    include: { items: true },
-    orderBy: { createdAt: 'desc' },
-  });
-
+const formatOrderResponse = (order: any, userId?: string) => {
   const statusMap: Record<string, 'Processing' | 'Shipped' | 'Delivered' | 'Cancelled'> = {
+    PENDING: 'Processing',
+    CONFIRMED: 'Processing',
+    PROCESSING: 'Processing',
+    PACKED: 'Processing',
     SHIPPED: 'Shipped',
     DELIVERED: 'Delivered',
     CANCELLED: 'Cancelled',
     REFUNDED: 'Cancelled',
   };
 
-  return ok(res, orders.map((order) => ({
+  return {
     id: order.id,
     orderNumber: order.orderNumber,
     date: order.createdAt,
-    userId: accountId,
+    userId: userId || order.customerId || order.accountId || '',
     customerName: order.customerName,
     customerEmail: order.customerEmail,
     customerPhone: order.customerPhone,
     shippingAddress: order.shippingAddress,
     deliveryMethod: order.deliveryMethod,
     paymentMethod: order.paymentMethod,
-    items: order.items.map((item) => ({
+    items: (order.items || []).map((item: any) => ({
       productId: item.productId || '',
       productName: item.productName,
       productImage: item.productImage || '',
@@ -164,28 +152,120 @@ publicRouter.post('/orders/history', async (req, res) => {
     total: Number(order.total),
     status: statusMap[order.status] || 'Processing',
     estimatedDelivery: order.estimatedDelivery?.toISOString().split('T')[0] || order.createdAt.toISOString().split('T')[0],
-  })));
+  };
+};
+
+// POST /api/orders/history - Secure against IDOR
+publicRouter.post('/orders/history', optionalCustomer, async (req, res) => {
+  // If authenticated as customer, only return their own orders
+  if (req.customer) {
+    const orders = await prisma.order.findMany({
+      where: {
+        OR: [
+          { customerId: req.customer.sub },
+          { customerEmail: { equals: req.customer.email, mode: 'insensitive' } },
+          { accountEmail: { equals: req.customer.email, mode: 'insensitive' } },
+        ],
+      },
+      include: { items: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    return ok(res, orders.map((order) => formatOrderResponse(order, req.customer!.sub)));
+  }
+
+  // If not authenticated, reject access - clients must authenticate to access order history
+  return fail(res, 'Authentication required to view order history. For individual orders, use order tracking.', 401);
 });
 
-publicRouter.post('/orders', async (req, res) => {
+// POST /api/orders/track - Guest order lookup by exact orderNumber and customerEmail
+publicRouter.post('/orders/track', async (req, res) => {
+  const orderNumber = String(req.body?.orderNumber || '').trim();
+  const email = String(req.body?.email || '').trim().toLowerCase();
+
+  if (!orderNumber || !email || !email.includes('@')) {
+    return fail(res, 'Both order number and customer email are required to track an order', 422);
+  }
+
+  const order = await prisma.order.findFirst({
+    where: {
+      orderNumber: { equals: orderNumber, mode: 'insensitive' },
+      customerEmail: { equals: email, mode: 'insensitive' },
+    },
+    include: { items: true },
+  });
+
+  if (!order) {
+    return fail(res, 'No matching order found with the provided details', 404);
+  }
+
+  return ok(res, formatOrderResponse(order));
+});
+
+// GET /api/orders/:id - Retrieve order with ownership verification
+publicRouter.get('/orders/:id', optionalCustomer, async (req, res) => {
+  const orderId = String(req.params.id);
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    include: { items: true },
+  });
+
+  if (!order) return fail(res, 'Order not found', 404);
+
+  if (req.customer) {
+    const isOwner =
+      order.customerId === req.customer.sub ||
+      order.customerEmail.toLowerCase() === req.customer.email.toLowerCase() ||
+      order.accountEmail?.toLowerCase() === req.customer.email.toLowerCase();
+
+    if (!isOwner) {
+      return fail(res, 'Access denied: You do not have permission to view this order', 403);
+    }
+  } else {
+    return fail(res, 'Authentication required to view order details', 401);
+  }
+
+  return ok(res, formatOrderResponse(order));
+});
+
+// POST /api/orders - Checkout with Concurrency Safety, Inventory Locks & Idempotency
+publicRouter.post('/orders', optionalCustomer, async (req, res) => {
   const parsed = orderInputSchema.safeParse(req.body);
   if (!parsed.success) return fail(res, 'Invalid checkout information', 422, parsed.error.flatten());
   const input = parsed.data;
+
+  const idempotencyKey = (
+    (req.headers['x-idempotency-key'] as string) ||
+    (req.body?.idempotencyKey as string) ||
+    ''
+  ).trim();
+
+  // Idempotency check: Return existing order if key was already processed
+  if (idempotencyKey) {
+    const existing = await prisma.order.findUnique({
+      where: { idempotencyKey },
+      include: { items: true },
+    });
+    if (existing) {
+      return ok(res, formatOrderResponse(existing), 'Existing order retrieved');
+    }
+  }
 
   try {
     const result = await prisma.$transaction(async (tx) => {
       const quantities = new Map<string, number>();
       for (const item of input.items) quantities.set(item.productId, (quantities.get(item.productId) || 0) + item.quantity);
+
       const products = await tx.product.findMany({
         where: { id: { in: [...quantities.keys()] }, status: ProductStatus.ACTIVE },
         include: productInclude,
       });
       if (products.length !== quantities.size) throw new Error('One or more products are unavailable');
 
+      // Check stock availability
       for (const product of products) {
         const requested = quantities.get(product.id) || 0;
         const available = (product.inventory?.stockQuantity || 0) - (product.inventory?.reservedQuantity || 0);
-        if (requested > available) throw new Error(`Only ${available} units of ${product.name} remain`);
+        if (requested > available) throw new Error(`Only ${available} units of ${product.name} remain in stock`);
       }
 
       const subtotal = input.items.reduce((total, item) => {
@@ -198,10 +278,17 @@ publicRouter.post('/orders', async (req, res) => {
       if (input.couponCode) {
         coupon = await tx.coupon.findUnique({ where: { code: input.couponCode.trim().toUpperCase() } });
         const now = new Date();
-        if (!coupon || !coupon.active || (coupon.startDate && coupon.startDate > now) || (coupon.endDate && coupon.endDate < now) ||
-            (coupon.usageLimit != null && coupon.usedCount >= coupon.usageLimit) ||
-            (coupon.minimumOrder != null && subtotal < Number(coupon.minimumOrder))) throw new Error('Coupon is no longer valid');
-        discount = coupon.type === CouponType.PERCENTAGE ? subtotal * Number(coupon.value) / 100 : Number(coupon.value);
+        if (
+          !coupon ||
+          !coupon.active ||
+          (coupon.startDate && coupon.startDate > now) ||
+          (coupon.endDate && coupon.endDate < now) ||
+          (coupon.usageLimit != null && coupon.usedCount >= coupon.usageLimit) ||
+          (coupon.minimumOrder != null && subtotal < Number(coupon.minimumOrder))
+        ) {
+          throw new Error('Coupon is no longer valid or usage limit reached');
+        }
+        discount = coupon.type === CouponType.PERCENTAGE ? (subtotal * Number(coupon.value)) / 100 : Number(coupon.value);
         if (coupon.maximumDiscount != null) discount = Math.min(discount, Number(coupon.maximumDiscount));
         discount = Math.min(subtotal, Math.round(discount));
       }
@@ -211,24 +298,73 @@ publicRouter.post('/orders', async (req, res) => {
       const shipping = calculateShipping(settings, subtotal, itemCount, input.customer.deliveryRegion, input.deliveryMethod);
       const tax = Math.round(Math.max(0, subtotal - discount) * Number(settings.taxRate));
       const total = subtotal - discount + shipping + tax;
+
+      // Associate customer account
       const customer = await tx.customer.upsert({
-        where: { email: input.customer.email },
+        where: { email: input.customer.email.toLowerCase() },
         update: { name: input.customer.fullName, phone: input.customer.phone },
-        create: { name: input.customer.fullName, email: input.customer.email, phone: input.customer.phone },
+        create: { name: input.customer.fullName, email: input.customer.email.toLowerCase(), phone: input.customer.phone, active: true },
       });
+
       const orderNumber = `AURA-${new Date().getFullYear()}-${String(Date.now()).slice(-8)}`;
       const estimated = new Date(Date.now() + (input.deliveryMethod === 'express' ? 2 : 4) * 86400000);
+
+      const customerId = req.customer?.sub || customer.id;
+
+      // Atomic conditional stock decrement at database level - NEVER negative inventory
+      for (const product of products) {
+        const quantity = quantities.get(product.id) || 0;
+        const before = product.inventory?.stockQuantity || 0;
+        const updateCount = await tx.$executeRaw`
+          UPDATE "Inventory"
+          SET "stockQuantity" = "stockQuantity" - ${quantity}
+          WHERE "productId" = ${product.id} AND "stockQuantity" >= ${quantity}
+        `;
+        if (updateCount === 0) {
+          throw new Error(`Insufficient stock available for ${product.name}`);
+        }
+        await tx.inventoryAdjustment.create({
+          data: {
+            productId: product.id,
+            type: 'SALE',
+            quantity: -quantity,
+            before,
+            after: before - quantity,
+            reason: orderNumber,
+          },
+        });
+      }
+
+      // Atomic conditional coupon update - NEVER exceed usage limits under race conditions
+      if (coupon) {
+        const updateCount = await tx.$executeRaw`
+          UPDATE "Coupon"
+          SET "usedCount" = "usedCount" + 1
+          WHERE "id" = ${coupon.id}
+            AND "active" = true
+            AND ("usageLimit" IS NULL OR "usedCount" < "usageLimit")
+        `;
+        if (updateCount === 0) {
+          throw new Error('Coupon usage limit has been reached');
+        }
+      }
+
       const order = await tx.order.create({
         data: {
           orderNumber,
-          customerId: customer.id,
-          accountId: input.accountId,
-          accountEmail: input.accountEmail,
+          idempotencyKey: idempotencyKey || null,
+          customerId,
+          accountId: input.accountId || (req.customer ? req.customer.sub : undefined),
+          accountEmail: input.accountEmail || (req.customer ? req.customer.email : undefined),
           status: 'PENDING',
           paymentStatus: input.paymentMethod === 'cod' ? 'UNPAID' : 'PENDING',
           paymentMethod: input.paymentMethod,
           deliveryMethod: input.deliveryMethod,
-          subtotal, discount, shipping, tax, total,
+          subtotal,
+          discount,
+          shipping,
+          tax,
+          total,
           shippingAddress: input.customer,
           customerName: input.customer.fullName,
           customerEmail: input.customer.email,
@@ -236,60 +372,112 @@ publicRouter.post('/orders', async (req, res) => {
           couponCode: coupon?.code,
           notes: input.notes,
           estimatedDelivery: estimated,
-          items: { create: input.items.map((item) => {
-            const product = products.find((candidate) => candidate.id === item.productId)!;
-            return {
-              productId: product.id,
-              productName: product.name,
-              productSku: product.sku,
-              productImage: product.images[0]?.url,
-              selectedSize: item.selectedSize,
-              selectedColor: item.selectedColor || Prisma.JsonNull,
-              quantity: item.quantity,
-              unitPrice: product.price,
-              totalPrice: Number(product.price) * item.quantity,
-            };
-          }) },
+          items: {
+            create: input.items.map((item) => {
+              const product = products.find((candidate) => candidate.id === item.productId)!;
+              return {
+                productId: product.id,
+                productName: product.name,
+                productSku: product.sku,
+                productImage: product.images[0]?.url,
+                selectedSize: item.selectedSize,
+                selectedColor: item.selectedColor || Prisma.JsonNull,
+                quantity: item.quantity,
+                unitPrice: product.price,
+                totalPrice: Number(product.price) * item.quantity,
+              };
+            }),
+          },
         },
         include: { items: true },
       });
 
-      for (const product of products) {
-        const quantity = quantities.get(product.id) || 0;
-        const before = product.inventory!.stockQuantity;
-        await tx.inventory.update({ where: { productId: product.id }, data: { stockQuantity: { decrement: quantity } } });
-        await tx.inventoryAdjustment.create({ data: { productId: product.id, type: 'SALE', quantity: -quantity, before, after: before - quantity, reason: orderNumber } });
-      }
-      if (coupon) await tx.coupon.update({ where: { id: coupon.id }, data: { usedCount: { increment: 1 } } });
       return order;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }, { maxWait: 10000, timeout: 30000 });
 
-    return ok(res, {
-      id: result.id,
-      orderNumber: result.orderNumber,
-      date: result.createdAt,
-      customerName: result.customerName,
-      customerEmail: result.customerEmail,
-      customerPhone: result.customerPhone,
-      shippingAddress: result.shippingAddress,
-      deliveryMethod: result.deliveryMethod,
-      paymentMethod: result.paymentMethod,
-      items: result.items.map((item) => ({
-        productId: item.productId,
-        productName: item.productName,
-        productImage: item.productImage,
-        price: Number(item.unitPrice),
-        quantity: item.quantity,
-        selectedSize: item.selectedSize,
-        selectedColor: item.selectedColor,
-        total: Number(item.totalPrice),
-      })),
-      subtotal: Number(result.subtotal), tax: Number(result.tax), shippingFee: Number(result.shipping),
-      discount: Number(result.discount), couponCode: result.couponCode, total: Number(result.total),
-      status: result.status, estimatedDelivery: result.estimatedDelivery?.toISOString().split('T')[0],
-    }, 'Order created successfully', 201);
+    return ok(res, formatOrderResponse(result), 'Order created successfully', 201);
   } catch (error) {
+    // Handle concurrent duplicate submission with same idempotencyKey
+    if (idempotencyKey && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      const existing = await prisma.order.findUnique({
+        where: { idempotencyKey },
+        include: { items: true },
+      });
+      if (existing) {
+        return ok(res, formatOrderResponse(existing), 'Existing order retrieved');
+      }
+    }
     const message = error instanceof Error ? error.message : 'Order could not be created';
     return fail(res, message, 409);
   }
 });
+
+// Reviews API
+publicRouter.get('/products/:id/reviews', async (req, res) => {
+  const reviews = await prisma.productReview.findMany({
+    where: { productId: String(req.params.id) },
+    orderBy: { createdAt: 'desc' },
+    take: 50,
+  });
+  return ok(res, reviews);
+});
+
+publicRouter.post('/products/:id/reviews', requireCustomer, async (req, res) => {
+  const reviewSchema = z.object({
+    rating: z.number().int().min(1).max(5),
+    comment: z.string().trim().min(5, 'Review comment must be at least 5 characters').max(1000),
+  });
+
+  const parsed = reviewSchema.safeParse(req.body);
+  if (!parsed.success) return fail(res, 'Invalid review submission', 422, parsed.error.flatten());
+  const productId = String(req.params.id);
+  const product = await prisma.product.findUnique({ where: { id: productId } });
+  if (!product) return fail(res, 'Product not found', 404);
+
+  // Server-side Verified Buyer verification: check if customer has a fulfilled order for this product
+  const pastOrder = await prisma.orderItem.findFirst({
+    where: {
+      productId: product.id,
+      order: {
+        OR: [
+          { customerId: req.customer!.sub },
+          { customerEmail: { equals: req.customer!.email, mode: 'insensitive' } },
+        ],
+        status: { in: ['DELIVERED', 'SHIPPED', 'CONFIRMED', 'PROCESSING'] },
+      },
+    },
+  });
+  const verifiedPurchase = Boolean(pastOrder);
+
+  const customer = await prisma.customer.findUnique({ where: { id: req.customer!.sub } });
+  const authorName = customer?.name || req.customer!.email.split('@')[0];
+
+  const review = await prisma.productReview.create({
+    data: {
+      productId: product.id,
+      customerId: req.customer!.sub,
+      userName: authorName,
+      rating: parsed.data.rating,
+      comment: parsed.data.comment,
+      verifiedPurchase,
+    },
+  });
+
+  // Re-calculate aggregate rating
+  const aggregates = await prisma.productReview.aggregate({
+    where: { productId: product.id },
+    _avg: { rating: true },
+    _count: true,
+  });
+
+  await prisma.product.update({
+    where: { id: product.id },
+    data: {
+      rating: aggregates._avg.rating || parsed.data.rating,
+      reviewCount: aggregates._count,
+    },
+  });
+
+  return ok(res, review, 'Review submitted successfully', 201);
+});
+

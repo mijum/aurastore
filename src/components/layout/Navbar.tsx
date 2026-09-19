@@ -154,8 +154,8 @@ export const Navbar: React.FC = () => {
           <svg viewBox="-120 -120 240 240" focusable="false">
             <defs>
               <linearGradient id="cart-flower-gradient" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color="#c7d2fe" />
-                <stop offset="1" stop-color="#6366f1" />
+                <stop offset="0%" stop-color="#c7d2fe" />
+                <stop offset="100%" stop-color="#6366f1" />
               </linearGradient>
             </defs>
             ${Array.from({ length: 8 }, (_, index) => `<ellipse cx="0" cy="-48" rx="42" ry="76" transform="rotate(${index * 45})" />`).join('')}
@@ -172,9 +172,9 @@ export const Navbar: React.FC = () => {
         window.setTimeout(() => {
           bloom.remove();
           button.classList.remove('cart-trigger-launching');
-        }, 320);
-      }, 820);
-    }, 460);
+        }, 350);
+      }, 1500);
+    }, 500);
   };
 
   return (
