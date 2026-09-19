@@ -85,6 +85,10 @@ async function request<T>(path: string, init: RequestInit = {}, retry = true): P
     }
   }
 
+  if (response.status === 403) {
+    cachedCsrfToken = '';
+  }
+
   const payload = await response.json().catch(() => ({ success: false, message: 'The server returned an invalid response' })) as ApiEnvelope<T>;
   if (!response.ok || !payload.success) throw new ApiError(payload.message || 'Request failed', response.status, payload.details);
   return payload.data;

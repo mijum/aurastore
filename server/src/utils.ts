@@ -31,7 +31,7 @@ export const createRefreshToken = (
   );
 
 export const setAuthCookies = (res: Response, accessToken: string, refreshToken: string) => {
-  const sameSite = 'lax' as const;
+  const sameSite = isProduction ? ('none' as const) : ('lax' as const);
   const secure = isProduction;
   const base = { httpOnly: true, secure, sameSite, path: '/' };
   res.cookie('aura_admin_access', accessToken, { ...base, maxAge: 15 * 60 * 1000 });
@@ -39,7 +39,7 @@ export const setAuthCookies = (res: Response, accessToken: string, refreshToken:
 };
 
 export const clearAuthCookies = (res: Response) => {
-  const sameSite = 'lax' as const;
+  const sameSite = isProduction ? ('none' as const) : ('lax' as const);
   const secure = isProduction;
   res.clearCookie('aura_admin_access', { path: '/', sameSite, secure });
   res.clearCookie('aura_admin_refresh', { path: '/', sameSite, secure });
@@ -63,7 +63,7 @@ export const createCustomerRefreshToken = (
   );
 
 export const setCustomerAuthCookies = (res: Response, accessToken: string, refreshToken: string) => {
-  const sameSite = 'lax' as const;
+  const sameSite = isProduction ? ('none' as const) : ('lax' as const);
   const secure = isProduction;
   const base = { httpOnly: true, secure, sameSite, path: '/' };
   res.cookie('aura_customer_access', accessToken, { ...base, maxAge: 15 * 60 * 1000 });
@@ -71,7 +71,7 @@ export const setCustomerAuthCookies = (res: Response, accessToken: string, refre
 };
 
 export const clearCustomerAuthCookies = (res: Response) => {
-  const sameSite = 'lax' as const;
+  const sameSite = isProduction ? ('none' as const) : ('lax' as const);
   const secure = isProduction;
   res.clearCookie('aura_customer_access', { path: '/', sameSite, secure });
   res.clearCookie('aura_customer_refresh', { path: '/', sameSite, secure });

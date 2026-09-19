@@ -134,3 +134,60 @@ test('CSRF: customer auth mutations require matching CSRF token', () => {
   assert.equal(nextCalled, false);
   assert.equal(state.status, 403);
 });
+
+test('CSRF: guest order mutation with valid x-csrf-token header passes without ambient cookies', () => {
+  const { res } = createMockResponse();
+  let nextCalled = false;
+  const req = {
+    method: 'POST',
+    path: '/api/orders',
+    cookies: {},
+    headers: {
+      'x-csrf-token': 'frontend-spa-obtained-token',
+    },
+  };
+
+  csrfProtection(req, res, () => {
+    nextCalled = true;
+  });
+
+  assert.equal(nextCalled, true);
+});
+
+test('CSRF: guest order mutation without any token is rejected with 403', () => {
+  const { res, state } = createMockResponse();
+  let nextCalled = false;
+  const req = {
+    method: 'POST',
+    path: '/api/orders',
+    cookies: {},
+    headers: {},
+  };
+
+  csrfProtection(req, res, () => {
+    nextCalled = true;
+  });
+
+  assert.equal(nextCalled, false);
+  assert.equal(state.status, 403);
+});
+
+test('CSRF: mutating request with Bearer authorization token passes without CSRF cookie', () => {
+  const { res } = createMockResponse();
+  let nextCalled = false;
+  const req = {
+    method: 'POST',
+    path: '/api/admin/products',
+    cookies: {},
+    headers: {
+      authorization: 'Bearer admin-jwt-token',
+    },
+  };
+
+  csrfProtection(req, res, () => {
+    nextCalled = true;
+  });
+
+  assert.equal(nextCalled, true);
+});
+

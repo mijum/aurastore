@@ -92,7 +92,7 @@ app.use(csrfProtection);
 
 // CSRF Token retrieval endpoint
 app.get('/api/csrf-token', (req, res) => {
-  let token = req.cookies?.[CSRF_COOKIE_NAME];
+  let token = (req as any).csrfToken || req.cookies?.[CSRF_COOKIE_NAME];
   if (!token) {
     token = generateCsrfToken();
     setCsrfCookie(res, token);

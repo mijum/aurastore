@@ -176,8 +176,6 @@ export const CheckoutPage: React.FC = () => {
         }
 
         navigate(`/order-success?orderId=${res.order.id}`);
-      } else {
-        addToast(res.message, 'error');
       }
     } catch {
       setIsSubmitting(false);
