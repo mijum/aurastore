@@ -20,6 +20,19 @@ export const requireAdmin = (req: Request, res: Response, next: NextFunction) =>
   }
 };
 
+/** Reads a staff session if there is one; used where staff see more (the draft storefront) but anyone may call. */
+export const optionalAdmin = (req: Request, _res: Response, next: NextFunction) => {
+  const token = req.cookies?.aura_admin_access;
+  if (!token) return next();
+  try {
+    const claims = jwt.verify(token, env.JWT_ACCESS_SECRET) as AdminClaims;
+    if (claims.type === 'access') req.admin = claims;
+  } catch {
+    // Expired or invalid: carry on as a shopper
+  }
+  next();
+};
+
 export const requireRole = (...roles: AdminRole[]) =>
   (req: Request, res: Response, next: NextFunction) => {
     if (!req.admin || !roles.includes(req.admin.role)) return fail(res, 'Insufficient permissions', 403);

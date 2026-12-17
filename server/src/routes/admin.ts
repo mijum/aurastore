@@ -20,12 +20,14 @@ import {
 } from '../validation.js';
 import { shippingSettingsDto } from '../shipping.js';
 import { validateSafeRemoteUrl } from '../ssrf.js';
+import { storefrontAdminRouter } from './storefront.js';
 
 export const adminRouter = Router();
 adminRouter.use((req, res, next) => {
   if (req.method === 'GET') return next();
   return requireRole(AdminRole.SUPER_ADMIN, AdminRole.ADMIN)(req, res, next);
 });
+adminRouter.use(storefrontAdminRouter);
 
 const uploadRoot = path.resolve(env.UPLOAD_DIR);
 fs.mkdirSync(uploadRoot, { recursive: true });

@@ -14,6 +14,7 @@ import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
 import { customerAuthRouter } from './routes/customerAuth.js';
 import { publicRouter } from './routes/public.js';
+import { storefrontPublicRouter } from './routes/storefront.js';
 import { csrfProtection, CSRF_COOKIE_NAME, generateCsrfToken, setCsrfCookie } from './middleware/csrf.js';
 import bcrypt from 'bcryptjs';
 import { AdminRole } from '../../generated/prisma/client.js';
@@ -121,7 +122,7 @@ const apiLimiter = rateLimit({
 app.use('/api/admin/auth', authLimiter, authRouter);
 app.use('/api/auth', authLimiter, customerAuthRouter);
 app.use('/api/admin', requireAdmin, adminRouter);
-app.use('/api', apiLimiter, publicRouter);
+app.use('/api', apiLimiter, storefrontPublicRouter, publicRouter);
 
 app.get('/api/health', async (_req, res) => {
   await prisma.$queryRaw`SELECT 1`;

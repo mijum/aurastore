@@ -85,6 +85,7 @@ type ProductWithRelations = {
   category: { id: string; name: string; slug: string };
   images: Array<{ id: string; url: string; storagePath?: string | null; altText: string | null; position: number; isPrimary: boolean }>;
   inventory: { stockQuantity: number; reservedQuantity: number; lowStockThreshold: number } | null;
+  assets?: Array<{ role: string; url: string; width: number; height: number }>;
   createdAt: Date; updatedAt: Date;
 };
 
@@ -118,6 +119,8 @@ export const publicProductDto = (product: ProductWithRelations) => {
     status: product.status,
     tags: product.tags,
     reviews: [],
+    // Transparent showcase views (front, side, back) with their width / height, keyed by view.
+    views: Object.fromEntries((product.assets ?? []).map((a) => [a.role, { url: a.url, aspect: a.width / a.height }])),
     createdAt: product.createdAt,
     updatedAt: product.updatedAt,
   };
@@ -141,4 +144,5 @@ export const productInclude = {
   category: { select: { id: true, name: true, slug: true } },
   images: { orderBy: { position: 'asc' as const } },
   inventory: true,
+  assets: { select: { role: true, url: true, width: true, height: true } },
 };

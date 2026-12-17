@@ -101,6 +101,8 @@ export const orderInputSchema = z.object({
     selectedColor: colorSchema.optional(),
   })).min(1),
   couponCode: z.string().trim().optional(),
+  /** A Try the Look look whose bundle discount should apply; priced on the server from the live rules. */
+  lookId: z.string().min(1).max(64).optional(),
   deliveryMethod: z.enum(['standard', 'express']),
   paymentMethod: z.enum(['cod', 'card', 'mobile_payment']),
   notes: z.string().max(1000).optional(),

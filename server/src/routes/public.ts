@@ -7,6 +7,9 @@ import { orderInputSchema, paginationSchema } from '../validation.js';
 import { calculateShipping, shippingSettingsDto } from '../shipping.js';
 import { optionalCustomer, requireCustomer } from '../middleware/auth.js';
 import { accountOrdersWhere, isAccountOrder } from '../orderAccess.js';
+import { liveSnapshot, publicView } from '../storefront.js';
+import { lookBundleDiscount } from '../../../shared/lookBundle.js';
+import type { StorefrontPayload } from '../../../shared/storefront.js';
 
 export const publicRouter = Router();
 
@@ -263,6 +266,29 @@ publicRouter.post('/orders', optionalCustomer, async (req, res) => {
         return total + Number(product.price) * item.quantity;
       }, 0);
 
+      // Try the Look bundle: priced here from the live look and live product prices, never from the client.
+      let bundle = { sets: 0, base: 0, discount: 0 };
+      if (input.lookId) {
+        const live = await liveSnapshot(tx);
+        const look = live
+          ? publicView(live.payload as unknown as StorefrontPayload)
+              .sections.filter((s) => s.type === 'RUNWAY_LOOKS')
+              .flatMap((s) => s.looks)
+              .find((l) => l.id === input.lookId)
+          : undefined;
+        if (!look) throw new Error('This look\'s bundle offer has ended. Your bag is still there; place the order again to pay the regular price.');
+        bundle = lookBundleDiscount(
+          { productIds: look.pins.map((p) => p.productId), discountType: look.discountType, discountValue: look.discountValue },
+          input.items.map((item) => ({
+            productId: item.productId,
+            quantity: item.quantity,
+            unitPrice: Number(products.find((candidate) => candidate.id === item.productId)!.price),
+          })),
+        );
+      }
+
+      // A coupon applies to the rest of the order: everything except the bundled pieces.
+      const couponBase = subtotal - bundle.base;
       let discount = 0;
       let coupon = null;
       if (input.couponCode) {
@@ -278,10 +304,11 @@ publicRouter.post('/orders', optionalCustomer, async (req, res) => {
         ) {
           throw new Error('Coupon is no longer valid or usage limit reached');
         }
-        discount = coupon.type === CouponType.PERCENTAGE ? (subtotal * Number(coupon.value)) / 100 : Number(coupon.value);
+        discount = coupon.type === CouponType.PERCENTAGE ? (couponBase * Number(coupon.value)) / 100 : Number(coupon.value);
         if (coupon.maximumDiscount != null) discount = Math.min(discount, Number(coupon.maximumDiscount));
-        discount = Math.min(subtotal, Math.round(discount));
+        discount = Math.min(couponBase, Math.round(discount));
       }
+      discount += bundle.discount;
 
       const settings = await tx.shippingSettings.upsert({ where: { id: 'default' }, update: {}, create: { id: 'default' } });
       const itemCount = input.items.reduce((sum, item) => sum + item.quantity, 0);
