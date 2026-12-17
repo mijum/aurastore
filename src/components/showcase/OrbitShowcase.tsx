@@ -11,8 +11,9 @@ import { clamp, cutoutOf, fitBox, pad2, prefersReducedMotion, priceOf, sized, us
 /*
  * Geometry and timings measured from the reference recording (1364 px wide):
  * the objects ride a circle centred at 79.2 % of the width and 535 px below the section top, radius
- * 441 px, 21.5 degrees apart; the active one sits 31 degrees left of the top. Earlier objects come down
- * the left side in front, later ones climb away to the right behind it.
+ * 441 px, 21.5 degrees apart; the active one sits 31 degrees left of the top and in front of the rest.
+ * Later ones climb away to the right; only the one just passed stays on the left, a little lower and
+ * smaller, so nothing lands on the object in front or on the wheel.
  */
 const STEP_DEG = 21.5;
 const ACTIVE_DEG = -31;
@@ -237,7 +238,7 @@ export const OrbitShowcase: React.FC<{ id?: string; products: Product[] }> = ({ 
         maxW: 365,
         maxH: 232,
         wheelX: W * 0.496,
-        wheelY: 388,
+        wheelY: 400,
       }
     : (() => {
         const R = W * 0.95;
@@ -249,19 +250,27 @@ export const OrbitShowcase: React.FC<{ id?: string; products: Product[] }> = ({ 
     const d = loopDistance(i, frame.pos, count);
     const ad = Math.abs(d);
     const s = scaleAt(ad);
-    const phi = ((ACTIVE_DEG + d * STEP_DEG) * Math.PI) / 180;
+    // Objects that have passed the front move a little further round, so they clear the one in front.
+    const step = d < 0 ? d * (1 + 0.12 * Math.min(1, -d)) : d;
+    const phi = ((ACTIVE_DEG + step * STEP_DEG) * Math.PI) / 180;
     const aspect = aspectOf(item);
     const box = fitBox(aspect, g.maxW, aspect < 1 ? g.maxH * 0.8 : g.maxH);
+    // ...and sit a touch smaller, so a wide shoe there stays clear of the wheel.
+    const behind = d < 0 ? 1 - 0.2 * Math.min(1, -d) : 1;
     return {
       d,
       ad,
       x: g.cx + g.R * Math.sin(phi),
       y: g.cy - g.R * Math.cos(phi),
-      w: box.w * s,
-      h: box.h * s,
+      w: box.w * s * behind,
+      h: box.h * s * behind,
       rot: -2 + d * 9,
       // Fade out far round the loop (and before an object would jump sides on a short list).
-      opacity: clamp((3.5 - ad) / 0.6, 0, 1) * clamp((count / 2 - ad) / 0.45, 0, 1),
+      // Behind the front only the nearest one stays, so nothing drifts over the wheel or off the bottom.
+      opacity:
+        clamp((3.5 - ad) / 0.6, 0, 1) *
+        clamp((count / 2 - ad) / 0.45, 0, 1) *
+        (d < 0 ? clamp((1.8 - ad) / 0.55, 0, 1) : 1),
     };
   };
 
@@ -394,7 +403,7 @@ export const OrbitShowcase: React.FC<{ id?: string; products: Product[] }> = ({ 
           onPointerUp={endDrag}
           onPointerCancel={endDrag}
         >
-          {orbitItems.map(({ item, i, d, x, y, w, h, rot, opacity }) => {
+          {orbitItems.map(({ item, i, ad, x, y, w, h, rot, opacity }) => {
             const cut = cutoutOf(item);
             return (
               <button
@@ -410,7 +419,8 @@ export const OrbitShowcase: React.FC<{ id?: string; products: Product[] }> = ({ 
                   width: w,
                   height: h,
                   transform: `rotate(${rot.toFixed(2)}deg)`,
-                  zIndex: 100 - Math.round(d * 10),
+                  // The object in front is on top; the further round, the further back.
+                  zIndex: 100 - Math.round(ad * 10),
                   opacity: flying === i ? 0 : opacity,
                 }}
               >
@@ -432,7 +442,7 @@ export const OrbitShowcase: React.FC<{ id?: string; products: Product[] }> = ({ 
 
         {/* Wheel */}
         {W > 0 && (
-          <div className="absolute z-[20] flex flex-col items-center" style={{ left: g.wheelX, top: g.wheelY, transform: 'translate(-50%, -50%)' }}>
+          <div className="absolute z-[40] flex flex-col items-center" style={{ left: g.wheelX, top: g.wheelY, transform: 'translate(-50%, -50%)' }}>
             <span className="mb-[7px] h-[5px] w-[5px] rounded-full bg-[#e5372c]" aria-hidden="true" />
             <div
               ref={wheelEl}
