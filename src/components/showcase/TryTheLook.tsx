@@ -498,6 +498,7 @@ export const TryTheLook: React.FC<{ id?: string; looks: StorefrontLook[]; settin
                         return (
                           <Link
                             key={`${p.id}-${n}`}
+                            data-studio-product={p.id}
                             to={`/product/${p.slug}`}
                             className={`absolute z-10 rounded-full outline-none transition-opacity duration-150 focus-visible:ring-2 focus-visible:ring-neutral-950 ${
                               pinsOut ? 'pointer-events-none opacity-0' : 'opacity-100'
@@ -688,6 +689,7 @@ export const TryTheLook: React.FC<{ id?: string; looks: StorefrontLook[]; settin
               return (
                 <li
                   key={`${look.id}-${p.id}-${n}`}
+                  data-studio-product={p.id}
                   ref={(el) => {
                     cardEls.current[n] = el;
                   }}

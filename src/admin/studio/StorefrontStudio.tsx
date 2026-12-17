@@ -3,10 +3,12 @@ import {
   CheckCircle2, Copy, Eye, EyeOff, GripVertical, History, ImageIcon, LayoutTemplate, Loader2, Monitor, Plus, RotateCcw, Settings2, Smartphone, Trash2, Upload, X,
 } from 'lucide-react';
 import { adminApi } from '../../services/api';
-import { SECTION_LABELS, SECTION_TYPES, isSectionLive, type SectionType, type StoreChrome } from '../../../shared/storefront';
+import { Link } from 'react-router-dom';
+import { PREVIEW_PICK_MESSAGE, SECTION_LABELS, SECTION_TYPES, isSectionLive, type SectionType, type StoreChrome, type StorefrontSection } from '../../../shared/storefront';
+import { formatBDT } from '../../utils/formatters';
 import { StudioProvider, btnDanger, btnGhost, btnPrimary, errorText, inputCls, labelCls, useStudio } from './StudioContext';
 import { SectionPanel } from './SectionPanel';
-import { MediaStudio } from './MediaStudio';
+import { MediaStudio, ProductViewsEditor } from './MediaStudio';
 
 /** Admin › Storefront Studio: compose the homepage, preview the draft, publish or roll back. */
 export function StorefrontStudioPage() {
@@ -17,7 +19,7 @@ export function StorefrontStudioPage() {
   );
 }
 
-type Selection = { kind: 'section'; id: string } | { kind: 'chrome' } | null;
+type Selection = { kind: 'section'; id: string } | { kind: 'chrome' } | { kind: 'product'; productId: string; sectionSlug: string | null } | null;
 
 function Studio() {
   const { state, canEdit, busy, notice, run } = useStudio();
@@ -25,6 +27,16 @@ function Studio() {
   const [selection, setSelection] = useState<Selection>(null);
   const [width, setWidth] = useState<1440 | 390>(1440);
   const [historyOpen, setHistoryOpen] = useState(false);
+
+  // A product clicked in the preview opens its panel.
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin || event.data?.type !== PREVIEW_PICK_MESSAGE || typeof event.data.productId !== 'string') return;
+      setSelection({ kind: 'product', productId: event.data.productId, sectionSlug: typeof event.data.sectionSlug === 'string' ? event.data.sectionSlug : null });
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
 
   if (!state) {
     return (
@@ -100,7 +112,15 @@ function Studio() {
                   ← All sections
                 </button>
                 {selection.kind === 'chrome' && <ChromeEditor />}
-                {selected && <SectionPanel key={selected.id} section={selected} />}
+                {selected && <SectionPanel key={selected.id} section={selected} onPickProduct={(productId) => setSelection({ kind: 'product', productId, sectionSlug: selected.slug })} />}
+                {selection.kind === 'product' && (
+                  <ProductPanel
+                    key={selection.productId}
+                    productId={selection.productId}
+                    section={state.draft.sections.find((s) => s.slug === selection.sectionSlug)}
+                    onOpenSection={(id) => setSelection({ kind: 'section', id })}
+                  />
+                )}
               </>
             ) : (
               <PageComposer onSelect={setSelection} />
@@ -134,6 +154,7 @@ function PageComposer({ onSelect }: { onSelect: (s: Selection) => void }) {
 
   return (
     <div className="space-y-3">
+      <p className="rounded-xl bg-indigo-50 px-3 py-2 text-xs font-medium text-indigo-900">Click any product in the preview to change its photos (front, side and back).</p>
       <button
         onClick={() => onSelect({ kind: 'chrome' })}
         className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white p-3 text-left text-sm font-bold text-slate-800 hover:border-slate-300"
@@ -239,6 +260,44 @@ function PageComposer({ onSelect }: { onSelect: (s: Selection) => void }) {
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+/* ---------------- One product: its homepage photos and where it sits ---------------- */
+
+function ProductPanel({ productId, section, onOpenSection }: { productId: string; section?: StorefrontSection; onOpenSection: (id: string) => void }) {
+  const { products } = useStudio();
+  const product = products.find((p) => p.id === productId);
+  if (!product) return <p className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-500">This product no longer exists.</p>;
+  const inSection = section && (section.items.some((i) => i.productId === productId) || section.looks.some((l) => l.pins.some((p) => p.productId === productId)));
+
+  return (
+    <div className="space-y-4">
+      <div className="flex gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <img src={product.views?.FRONT?.url ?? product.images[0]} alt="" className="h-20 w-16 shrink-0 rounded-lg bg-slate-50 object-contain" />
+        <div className="min-w-0 space-y-1">
+          <h2 className="text-lg font-black leading-tight">{product.name}</h2>
+          <p className="text-sm text-slate-500">
+            {formatBDT(product.discountPrice ?? product.price)} · {product.stock > 0 ? `${product.stock} in stock` : 'Sold out: hidden on the homepage'}
+          </p>
+          <Link to={`/admin/products/${product.id}/edit`} className="inline-block text-sm font-bold text-indigo-700 hover:text-indigo-900">
+            Edit name, price and shop photos →
+          </Link>
+        </div>
+      </div>
+
+      {inSection && (
+        <button className={`${btnGhost} w-full`} onClick={() => onOpenSection(section.id)}>
+          {section.type === 'RUNWAY_LOOKS' ? 'Edit its pin in Try the Look' : `Adjust its size and position in ${SECTION_LABELS[section.type]}`}
+        </button>
+      )}
+
+      <div className="space-y-2">
+        <h3 className="font-black">Homepage photos</h3>
+        <p className="text-xs text-slate-500">Rails, the orbit and the 3D view use these transparent cut-outs. Choose a photo to replace one or add a missing view; the background can be removed for you. Photos go live as soon as you save them.</p>
+        <ProductViewsEditor productId={productId} compact />
+      </div>
     </div>
   );
 }

@@ -434,6 +434,7 @@ export const OrbitShowcase: React.FC<{
             return (
               <button
                 key={item.id}
+                data-studio-product={item.id}
                 type="button"
                 tabIndex={-1}
                 aria-hidden="true"

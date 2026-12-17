@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Loader2, Trash2, Upload, Wand2 } from 'lucide-react';
 import { adminApi, type ProductViewRecord } from '../../services/api';
-import type { ViewRole } from '../../../shared/storefront';
+import { PREVIEW_PRODUCTS_MESSAGE, type ViewRole } from '../../../shared/storefront';
 import { btnDanger, btnGhost, btnPrimary, errorText, inputCls, labelCls, useStudio } from './StudioContext';
 import { removeBackgroundInBrowser, trimAndCompress, type PreparedImage } from './imageTools';
 
@@ -15,14 +15,6 @@ const ROLES: { role: ViewRole; label: string; hint: string }[] = [
 export function MediaStudio() {
   const { products, canEdit } = useStudio();
   const [productId, setProductId] = useState(products[0]?.id ?? '');
-  const [views, setViews] = useState<ProductViewRecord[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!productId) return;
-    setViews(null);
-    adminApi.storefront.productViews(productId).then(setViews, (e) => setError(errorText(e)));
-  }, [productId]);
 
   return (
     <div className="space-y-4">
@@ -38,33 +30,44 @@ export function MediaStudio() {
           image is uploaded. The first background removal downloads the AI model (about 40 MB) from img.ly; your browser keeps it after that.
         </p>
       </div>
-      {error && <p className="text-sm font-bold text-rose-700">{error}</p>}
       {!canEdit && <p className="text-sm text-slate-500">Managers can view product media but not change it.</p>}
+      {productId && <ProductViewsEditor key={productId} productId={productId} />}
+    </div>
+  );
+}
 
-      {views === null ? (
-        <Loader2 className="h-5 w-5 animate-spin text-indigo-600" />
-      ) : (
-        <div className="grid gap-4 lg:grid-cols-3">
-          {ROLES.map(({ role, label, hint }) => (
-            <ViewSlot key={`${productId}-${role}`} productId={productId} role={role} label={label} hint={hint} views={views} onSaved={setViews} />
-          ))}
-        </div>
-      )}
+/** The Front, Side and Back photos of one product. Compact: one column, for the Studio's side panel. */
+export function ProductViewsEditor({ productId, compact = false }: { productId: string; compact?: boolean }) {
+  const [views, setViews] = useState<ProductViewRecord[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    adminApi.storefront.productViews(productId).then(setViews, (e) => setError(errorText(e)));
+  }, [productId]);
+
+  if (error) return <p className="text-sm font-bold text-rose-700">{error}</p>;
+  if (views === null) return <Loader2 className="h-5 w-5 animate-spin text-indigo-600" />;
+  return (
+    <div className={compact ? 'space-y-3' : 'grid gap-4 lg:grid-cols-3'}>
+      {ROLES.map(({ role, label, hint }) => (
+        <ViewSlot key={role} productId={productId} role={role} label={label} hint={hint} views={views} onSaved={setViews} compact={compact} />
+      ))}
     </div>
   );
 }
 
 const CHECKER = 'repeating-conic-gradient(#f1f5f9 0% 25%, #ffffff 0% 50%) 50% / 16px 16px';
 
-function ViewSlot({ productId, role, label, hint, views, onSaved }: {
+function ViewSlot({ productId, role, label, hint, views, onSaved, compact }: {
   productId: string;
   role: ViewRole;
   label: string;
   hint: string;
   views: ProductViewRecord[];
   onSaved: (views: ProductViewRecord[]) => void;
+  compact: boolean;
 }) {
-  const { canEdit, setNotice, reloadProducts } = useStudio();
+  const { canEdit, setNotice, reloadProducts, previewRef } = useStudio();
   const current = views.find((v) => v.role === role);
   const [source, setSource] = useState<File | null>(null);
   const [removeBg, setRemoveBg] = useState(true);
@@ -98,6 +101,8 @@ function ViewSlot({ productId, role, label, hint, views, onSaved }: {
     try {
       onSaved(await adminApi.storefront.saveProductViews(productId, next));
       await reloadProducts();
+      // Photos are saved live, not in the draft: the preview just reloads its products.
+      previewRef.current?.contentWindow?.postMessage({ type: PREVIEW_PRODUCTS_MESSAGE }, window.location.origin);
       setPrepared(null);
       setSource(null);
       setNotice({ text: done, tone: 'ok' });
@@ -117,7 +122,7 @@ function ViewSlot({ productId, role, label, hint, views, onSaved }: {
         <p className="text-xs text-slate-500">{hint}</p>
       </div>
 
-      <div className="grid h-56 place-items-center overflow-hidden rounded-xl border border-slate-100" style={{ background: CHECKER }}>
+      <div className={`grid ${compact ? 'h-40' : 'h-56'} place-items-center overflow-hidden rounded-xl border border-slate-100`} style={{ background: CHECKER }}>
         {progress ? (
           <p className="flex items-center gap-2 px-4 text-center text-sm font-bold text-slate-600"><Loader2 className="h-4 w-4 animate-spin" /> {progress}</p>
         ) : prepared ? (

@@ -277,6 +277,7 @@ export const HangingRail: React.FC<HangingRailProps> = ({ id, pieces: shelf, set
               <button
                 key={`${product.id}-${i}`}
                 ref={(el) => (slotEls.current[i] = el)}
+                data-studio-product={product.id}
                 type="button"
                 className="group absolute left-0 top-0 h-full cursor-pointer outline-none"
                 style={{ width: geo.pitch, zIndex: isActive ? 3 : 1 }}

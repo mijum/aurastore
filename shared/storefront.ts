@@ -6,6 +6,10 @@
 
 /** Sent by the Storefront Studio to its preview frame after every saved change. */
 export const PREVIEW_RELOAD_MESSAGE = 'aura:storefront-reload';
+/** Sent by the Studio after a product photo changes: the preview reloads its products. */
+export const PREVIEW_PRODUCTS_MESSAGE = 'aura:products-reload';
+/** Sent by the preview to the Studio when a product is clicked: { productId, sectionSlug }. */
+export const PREVIEW_PICK_MESSAGE = 'aura:studio-pick';
 
 export const SECTION_TYPES = ['CURVED_HERO_RAIL', 'RUNWAY_LOOKS', 'STRAIGHT_RAIL', 'ORBIT', 'PRODUCTS_GRID'] as const;
 export type SectionType = (typeof SECTION_TYPES)[number];

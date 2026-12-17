@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ImageIcon, Plus, Trash2 } from 'lucide-react';
 import { adminApi } from '../../services/api';
 import {
   SECTION_FIELDS,
@@ -18,7 +18,7 @@ const numberCls = 'w-[4.5rem] shrink-0 rounded-lg border border-slate-200 bg-whi
 import { LookBuilder } from './LookBuilder';
 
 /** One section: its anchor and schedule, its settings, and its pieces (or looks). */
-export function SectionPanel({ section }: { section: StorefrontSection }) {
+export function SectionPanel({ section, onPickProduct }: { section: StorefrontSection; onPickProduct: (productId: string) => void }) {
   const { canEdit, busy, run } = useStudio();
   const [slug, setSlug] = useState(section.slug);
   const [startsAt, setStartsAt] = useState(toLocal(section.startsAt));
@@ -73,7 +73,7 @@ export function SectionPanel({ section }: { section: StorefrontSection }) {
       </fieldset>
 
       {section.type === 'RUNWAY_LOOKS' && <LookBuilder section={section} />}
-      {(section.type === 'CURVED_HERO_RAIL' || section.type === 'STRAIGHT_RAIL' || section.type === 'ORBIT') && <ItemCalibrator section={section} />}
+      {(section.type === 'CURVED_HERO_RAIL' || section.type === 'STRAIGHT_RAIL' || section.type === 'ORBIT') && <ItemCalibrator section={section} onPickProduct={onPickProduct} />}
     </div>
   );
 }
@@ -151,7 +151,7 @@ const newItem = (product: Product, type: StorefrontSection['type']): StorefrontI
   hoverViewRole: 'FRONT',
 });
 
-function ItemCalibrator({ section }: { section: StorefrontSection }) {
+function ItemCalibrator({ section, onPickProduct }: { section: StorefrontSection; onPickProduct: (productId: string) => void }) {
   const { products, canEdit, busy, run } = useStudio();
   const [items, setItems] = useState<StorefrontItem[]>(section.items);
   const [open, setOpen] = useState<number | null>(null);
@@ -191,6 +191,11 @@ function ItemCalibrator({ section }: { section: StorefrontSection }) {
                     {item.scale !== 1 || item.offsetX || item.offsetY || item.rotationDeg ? 'Adjusted' : 'As drawn'}
                   </span>
                 </button>
+                {product && (
+                  <button type="button" className="p-1 text-slate-400 hover:text-indigo-700" onClick={() => onPickProduct(product.id)} title="Change its photos" aria-label={`Change the photos of ${product.name}`}>
+                    <ImageIcon className="h-4 w-4" />
+                  </button>
+                )}
                 <button className="p-1 text-slate-400 hover:text-slate-900" onClick={() => move(i, i - 1)} aria-label="Move up"><ArrowUp className="h-4 w-4" /></button>
                 <button className="p-1 text-slate-400 hover:text-slate-900" onClick={() => move(i, i + 1)} aria-label="Move down"><ArrowDown className="h-4 w-4" /></button>
                 <button className="p-1 text-slate-400 hover:text-rose-600" onClick={() => setItems(items.filter((_, j) => j !== i))} aria-label="Remove"><Trash2 className="h-4 w-4" /></button>

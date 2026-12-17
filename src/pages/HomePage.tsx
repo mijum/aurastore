@@ -127,7 +127,9 @@ const ProductsGrid: React.FC<{ id: string; products: Product[]; settings: Sectio
 
       <div className="grid grid-cols-2 gap-4 sm:gap-6 lg:grid-cols-4">
         {gridProducts.map((product: Product) => (
-          <ProductCard key={product.id} product={product} />
+          <div key={product.id} data-studio-product={product.id} className="contents">
+            <ProductCard product={product} />
+          </div>
         ))}
       </div>
 
