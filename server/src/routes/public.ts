@@ -6,6 +6,7 @@ import { fail, ok, publicProductDto, productInclude } from '../utils.js';
 import { orderInputSchema, paginationSchema } from '../validation.js';
 import { calculateShipping, shippingSettingsDto } from '../shipping.js';
 import { optionalCustomer, requireCustomer } from '../middleware/auth.js';
+import { accountOrdersWhere, isAccountOrder } from '../orderAccess.js';
 
 export const publicRouter = Router();
 
@@ -157,16 +158,10 @@ const formatOrderResponse = (order: any, userId?: string) => {
 
 // POST /api/orders/history - Secure against IDOR
 publicRouter.post('/orders/history', optionalCustomer, async (req, res) => {
-  // If authenticated as customer, only return their own orders
+  // If authenticated as customer, only return orders placed from their account
   if (req.customer) {
     const orders = await prisma.order.findMany({
-      where: {
-        OR: [
-          { customerId: req.customer.sub },
-          { customerEmail: { equals: req.customer.email, mode: 'insensitive' } },
-          { accountEmail: { equals: req.customer.email, mode: 'insensitive' } },
-        ],
-      },
+      where: accountOrdersWhere(req.customer),
       include: { items: true },
       orderBy: { createdAt: 'desc' },
     });
@@ -212,12 +207,7 @@ publicRouter.get('/orders/:id', optionalCustomer, async (req, res) => {
   if (!order) return fail(res, 'Order not found', 404);
 
   if (req.customer) {
-    const isOwner =
-      order.customerId === req.customer.sub ||
-      order.customerEmail.toLowerCase() === req.customer.email.toLowerCase() ||
-      order.accountEmail?.toLowerCase() === req.customer.email.toLowerCase();
-
-    if (!isOwner) {
+    if (!isAccountOrder(order, req.customer)) {
       return fail(res, 'Access denied: You do not have permission to view this order', 403);
     }
   } else {
@@ -299,11 +289,14 @@ publicRouter.post('/orders', optionalCustomer, async (req, res) => {
       const tax = Math.round(Math.max(0, subtotal - discount) * Number(settings.taxRate));
       const total = subtotal - discount + shipping + tax;
 
-      // Associate customer account
-      const customer = await tx.customer.upsert({
-        where: { email: input.customer.email.toLowerCase() },
+      // Associate the customer record for this email. A registered account's details are never
+      // overwritten from checkout: anyone can type any email at checkout.
+      const email = input.customer.email.toLowerCase();
+      const registered = await tx.customer.findFirst({ where: { email, passwordHash: { not: null } } });
+      const customer = registered ?? await tx.customer.upsert({
+        where: { email },
         update: { name: input.customer.fullName, phone: input.customer.phone },
-        create: { name: input.customer.fullName, email: input.customer.email.toLowerCase(), phone: input.customer.phone, active: true },
+        create: { name: input.customer.fullName, email, phone: input.customer.phone, active: true },
       });
 
       const orderNumber = `AURA-${new Date().getFullYear()}-${String(Date.now()).slice(-8)}`;
@@ -354,8 +347,9 @@ publicRouter.post('/orders', optionalCustomer, async (req, res) => {
           orderNumber,
           idempotencyKey: idempotencyKey || null,
           customerId,
-          accountId: input.accountId || (req.customer ? req.customer.sub : undefined),
-          accountEmail: input.accountEmail || (req.customer ? req.customer.email : undefined),
+          // Only the signed-in session decides which account an order belongs to; the request body can't.
+          accountId: req.customer?.sub,
+          accountEmail: req.customer?.email,
           status: 'PENDING',
           paymentStatus: input.paymentMethod === 'cod' ? 'UNPAID' : 'PENDING',
           paymentMethod: input.paymentMethod,

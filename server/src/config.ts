@@ -10,8 +10,9 @@ const schema = z.object({
   SERVER_ENV: z.enum(['development', 'test', 'production']).default('development'),
   UPLOAD_DIR: z.string().default('uploads'),
   ADMIN_EMAIL: z.string().default('tech@demo.com'),
-  ADMIN_PASSWORD: z.string().default('Tawhid'),
-  ADMIN_NAME: z.string().default('Tawhid'),
+  // No default: without a strong ADMIN_PASSWORD no admin is created from the environment.
+  ADMIN_PASSWORD: z.string().optional(),
+  ADMIN_NAME: z.string().default('Aura Admin'),
   STORAGE_PROVIDER: z.enum(['local']).default('local'),
 });
 

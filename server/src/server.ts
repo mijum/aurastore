@@ -18,6 +18,7 @@ import { csrfProtection, CSRF_COOKIE_NAME, generateCsrfToken, setCsrfCookie } fr
 import bcrypt from 'bcryptjs';
 import { AdminRole } from '../../generated/prisma/client.js';
 import { fail, ok } from './utils.js';
+import { adminPasswordProblem } from './adminBootstrap.js';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -149,43 +150,37 @@ app.use((error: unknown, _req: express.Request, res: express.Response, _next: ex
 });
 
 export async function syncAdminAccount() {
-  const adminEmail = (env.ADMIN_EMAIL || 'tech@demo.com').trim().toLowerCase();
-  const adminPassword = env.ADMIN_PASSWORD || 'Tawhid';
-  const adminName = env.ADMIN_NAME || 'Tawhid';
+  const adminEmail = env.ADMIN_EMAIL.trim().toLowerCase();
+  const adminName = env.ADMIN_NAME;
 
   try {
     const existingAdminCount = await prisma.adminUser.count();
-    if (existingAdminCount === 0) {
-      const passwordHash = await bcrypt.hash(adminPassword, 12);
-      await prisma.adminUser.create({
-        data: {
-          name: adminName,
-          email: adminEmail,
-          passwordHash,
-          role: AdminRole.SUPER_ADMIN,
-          active: true,
-        },
-      });
-      console.log(`[Auth] Initial root administrator created for ${adminEmail}`);
+    const existingAdmin = existingAdminCount === 0 ? null : await prisma.adminUser.findUnique({ where: { email: adminEmail } });
+    if (existingAdmin) {
+      console.log(`[Auth] Administrator account already exists for ${adminEmail}; credentials preserved.`);
       return;
     }
 
-    const existingAdmin = await prisma.adminUser.findUnique({ where: { email: adminEmail } });
-    if (!existingAdmin) {
-      const passwordHash = await bcrypt.hash(adminPassword, 12);
-      await prisma.adminUser.create({
-        data: {
-          name: adminName,
-          email: adminEmail,
-          passwordHash,
-          role: AdminRole.SUPER_ADMIN,
-          active: true,
-        },
-      });
-      console.log(`[Auth] Administrator account provisioned for ${adminEmail}`);
-    } else {
-      console.log(`[Auth] Administrator account already exists for ${adminEmail}; credentials preserved.`);
+    const problem = adminPasswordProblem(env.ADMIN_PASSWORD);
+    if (problem) {
+      console.warn(`[Auth] No administrator created for ${adminEmail}: ${problem}.`);
+      return;
     }
+    const passwordHash = await bcrypt.hash(env.ADMIN_PASSWORD!, 12);
+    await prisma.adminUser.create({
+      data: {
+        name: adminName,
+        email: adminEmail,
+        passwordHash,
+        role: AdminRole.SUPER_ADMIN,
+        active: true,
+      },
+    });
+    console.log(
+      existingAdminCount === 0
+        ? `[Auth] Initial root administrator created for ${adminEmail}`
+        : `[Auth] Administrator account provisioned for ${adminEmail}`
+    );
   } catch (err) {
     console.error('[Auth] Notice: Could not sync admin credentials on startup:', err);
   }

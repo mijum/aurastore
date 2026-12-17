@@ -82,10 +82,10 @@ export function AdminLoginPage() {
           <p className="text-indigo-400 text-xs font-black uppercase tracking-[.2em]">Admin access</p>
           <h2 className="text-4xl font-black mt-3">Welcome back</h2>
           <p className="text-slate-400 mt-2 mb-6">
-            Sign in with your administrator username/email and password.
+            Sign in with your administrator email and password.
           </p>
 
-          <label className="text-xs font-bold text-slate-300">Username or Email</label>
+          <label className="text-xs font-bold text-slate-300">Email</label>
           <input
             type="text"
             required

@@ -20,9 +20,9 @@ services:
       - key: ADMIN_EMAIL
         value: tech@demo.com
       - key: ADMIN_PASSWORD
-        value: Tawhid
+        sync: false  # set in the Render dashboard: 12+ characters
       - key: ADMIN_NAME
-        value: Tawhid
+        value: Aura Admin
 
   # AuraStore Storefront Frontend (Static Site)
   - type: web

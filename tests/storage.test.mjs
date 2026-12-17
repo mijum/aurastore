@@ -3,8 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { verifyImageMagicBytes } from '../server-dist/server/src/routes/admin.js';
-import { validateSafeRemoteUrl } from '../server-dist/server/src/ssrf.js';
+
+// The server modules read these settings when they load.
+process.env.DATABASE_URL ??= "postgresql://test:test@127.0.0.1:5432/aurastore_test";
+process.env.JWT_ACCESS_SECRET ??= "test-access-secret-with-at-least-32-characters";
+process.env.JWT_REFRESH_SECRET ??= "test-refresh-secret-with-at-least-32-characters";
+
+const { verifyImageMagicBytes } = await import('../server-dist/server/src/routes/admin.js');
+const { validateSafeRemoteUrl } = await import('../server-dist/server/src/ssrf.js');
 
 test('Upload Security: verifyImageMagicBytes strictly validates legitimate image signatures', () => {
   const tmpDir = path.join(process.cwd(), 'tests', 'scratch_storage_test');

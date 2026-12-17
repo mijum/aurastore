@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+// The server modules read these settings when they load.
+process.env.DATABASE_URL ??= "postgresql://test:test@127.0.0.1:5432/aurastore_test";
+process.env.JWT_ACCESS_SECRET ??= "test-access-secret-with-at-least-32-characters";
+process.env.JWT_REFRESH_SECRET ??= "test-refresh-secret-with-at-least-32-characters";
+
+
 const { publicProductDto, adminProductDto } = await import('../server-dist/server/src/utils.js');
 
 const mockProduct = {
