@@ -8,3 +8,6 @@ server-dist/
 uploads/*
 !uploads/.gitkeep
 
+
+# Python bytecode from scripts/
+__pycache__/
