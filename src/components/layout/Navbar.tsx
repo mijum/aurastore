@@ -4,13 +4,13 @@ import { ShoppingBag, Heart, User as UserIcon, Search, Menu, X, Package, LogOut 
 import { useStore } from '../../context/StoreContext';
 import { formatBDT } from '../../utils/formatters';
 
-/** Centre links. Hash links jump to the homepage showcase sections. */
+/** Centre links, in the order the sections appear down the homepage. Hash links jump to those sections. */
 const NAV_LINKS: { label: string; to: string; hash?: string }[] = [
   { label: 'Home', to: '/' },
-  { label: 'Aura Orbit', to: '/#orbit', hash: '#orbit' },
-  { label: 'Hand Rail', to: '/#rail', hash: '#rail' },
   { label: 'Runway', to: '/#runway', hash: '#runway' },
-  { label: 'Atelier', to: '/shop' },
+  { label: 'Hand Rail', to: '/#apparel', hash: '#apparel' },
+  { label: 'Aura Orbit', to: '/#orbit', hash: '#orbit' },
+  { label: 'Products', to: '/shop' },
 ];
 
 export const AuraMark: React.FC<{ className?: string }> = ({ className = '' }) => (
