@@ -2,9 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { formatBDT } from '../../utils/formatters';
-import { Hanger, HangTag, ProductVisual, RailHook } from './RailParts';
+import { FaceImage, HangTag, RailHook, WoodenHanger } from './RailParts';
 import { ProductStage } from './ProductStage';
-import { clamp, cutoutOf, fillTo, itemTransform, prefersReducedMotion, priceOf, useElementWidth, type ShelfPiece } from './showcaseUtils';
+import { clamp, fillTo, itemTransform, prefersReducedMotion, priceOf, useElementWidth, viewsOf, type ShelfPiece } from './showcaseUtils';
 import type { SectionSettings } from '../../../shared/storefront';
 
 interface CurvedRailProps {
@@ -28,6 +28,8 @@ const AIR_CAP = 1200; // …up to a gust: a flick of the mouse swings a garment 
 const HOOK_GAIN = 0.1; // swing from the hook's own acceleration
 const FOCUS_IN = 9; // how fast the rail responds to a pointer arriving (per second)
 const FOCUS_OUT = 3.2; // and how gently it relaxes once the pointer leaves
+const MAX_STEP = 1 / 60; // physics step: late frames are made up in steps no longer than this
+const HANGER_NECK = 8; // the wooden hanger's neck shows this far above the collar
 
 /**
  * Hero rail: garments hang side-on from a gently curved rod and sway in a light breeze. The garment under
@@ -51,6 +53,8 @@ export const CurvedRail: React.FC<CurvedRailProps> = ({ id, pieces, settings }) 
   const visuals = useRef<(HTMLDivElement | null)[]>([]);
   const slots = useRef<(HTMLDivElement | null)[]>([]);
   const swings = useRef<(HTMLDivElement | null)[]>([]);
+  const restEls = useRef<(HTMLSpanElement | null)[]>([]);
+  const frontEls = useRef<(HTMLSpanElement | null)[]>([]);
   const pointer = useRef({ x: 0, active: false, vx: 0, lastX: 0, lastT: 0 });
   /** A garment chosen by keyboard or tap; it stays in front until the rail loses focus or the pointer moves. */
   const chosen = useRef<number | null>(null);
@@ -80,8 +84,24 @@ export const CurvedRail: React.FC<CurvedRailProps> = ({ id, pieces, settings }) 
     },
     [width, rodTop, sag],
   );
-  /** At rest every garment hangs side-on, turned away from the middle (or flat, with hover turning off). */
-  const restSide = (i: number) => (!turns ? 0 : i < mid ? -1 : 1);
+  /** Which way a garment turns: away from the middle of the rail. */
+  const restSide = (i: number) => (i < mid ? -1 : 1);
+
+  /*
+   * Like the Hand Rail: each garment shows its rest view (by default a real side photo) and turns to its hover
+   * view (by default the front). Without a side photo the rest view is the front turned away, a little darker.
+   */
+  const faces = items.map(({ product, item }) => {
+    const views = viewsOf(product);
+    const pick = (role: string) => (role === 'SIDE' ? views.side : role === 'BACK' ? views.back : undefined) ?? views.front;
+    const fakeSide = item.restViewRole === 'SIDE' && !views.side;
+    const restSrc = pick(item.restViewRole);
+    const hoverSrc = pick(item.hoverViewRole);
+    const restAspect = item.restViewRole === 'SIDE' && views.side ? views.sideAspect : views.aspect;
+    return { views, restSrc, hoverSrc, fakeSide, flips: fakeSide || restSrc !== hoverSrc, restW: Math.min(cardW, cardH * restAspect) };
+  });
+  const facesRef = useRef(faces);
+  facesRef.current = faces;
 
   // Everything the animation loop needs, refreshed on every render.
   const geometry = useRef({ count, x0, step, push, mid, cardW, hookLen, turnDeg, hoverScale, rodY, turns, followSpeed: Number(settings.followSpeed) });
@@ -108,31 +128,27 @@ export const CurvedRail: React.FC<CurvedRailProps> = ({ id, pieces, settings }) 
         last = now;
         return;
       }
-      const dt = Math.min(0.033, (now - last) / 1000);
+      // Late frames (a busy or slow device) are made up in small steps, so the motion keeps real time and stays stable.
+      const elapsed = Math.min(0.25, (now - last) / 1000);
       last = now;
-      const t = now / 1000;
+      const steps = Math.max(1, Math.ceil(elapsed / MAX_STEP));
+      const dt = elapsed / steps;
       const g = geometry.current;
       const ptr = pointer.current;
-      ptr.vx *= Math.exp(-dt * 10); // a still pointer stops pushing air
-
       const engaged = g.turns && (ptr.active || chosen.current !== null);
       const targetX = chosen.current !== null ? g.x0 + chosen.current * g.step : ptr.x;
       if (engaged && presence < 0.02) focusX = targetX; // arrive where the pointer is, don't sweep across
-      if (engaged) focusX += (targetX - focusX) * (1 - Math.pow(1 - clamp(g.followSpeed, 0.01, 1), dt * 60));
-      presence += ((engaged ? 1 : 0) - presence) * (1 - Math.exp(-dt * (engaged ? FOCUS_IN : FOCUS_OUT)));
-      const a = g.step ? (focusX - g.x0) / g.step : g.mid;
+      const placeOf = (i: number, a: number) => g.x0 + i * g.step + g.push * clamp(i - a, -1, 1) * presence;
 
-      for (let i = 0; i < g.count; i++) {
-        const slot = slots.current[i];
-        const swing = swings.current[i];
-        if (!slot || !swing) continue;
-        const d = i - a;
-        const toward = clamp(d, -1, 1);
-        const f = presence * toward + (1 - presence) * (g.turns ? (i < g.mid ? -1 : 1) : 0);
-        const near = presence * Math.max(0, 1 - Math.abs(d));
-        const x = g.x0 + i * g.step + g.push * toward * presence;
-
-        if (!reduced) {
+      for (let s = 1; s <= steps; s++) {
+        const t = now / 1000 - elapsed + s * dt;
+        ptr.vx *= Math.exp(-dt * 10); // a still pointer stops pushing air
+        if (engaged) focusX += (targetX - focusX) * (1 - Math.pow(1 - clamp(g.followSpeed, 0.01, 1), dt * 60));
+        presence += ((engaged ? 1 : 0) - presence) * (1 - Math.exp(-dt * (engaged ? FOCUS_IN : FOCUS_OUT)));
+        if (reduced) continue;
+        const a = g.step ? (focusX - g.x0) / g.step : g.mid;
+        for (let i = 0; i < g.count; i++) {
+          const x = placeOf(i, a);
           // The hook's own acceleration (neighbours parting) swings the garment the other way.
           let accel = 0;
           if (!Number.isNaN(lastX[i])) {
@@ -147,14 +163,41 @@ export const CurvedRail: React.FC<CurvedRailProps> = ({ id, pieces, settings }) 
           omega[i] += (-SPRING * (theta[i] - breeze) - DAMPING * omega[i] + air + HOOK_GAIN * accel) * dt;
           theta[i] = clamp(theta[i] + omega[i] * dt, -MAX_SWING, MAX_SWING);
         }
+      }
+
+      const a = g.step ? (focusX - g.x0) / g.step : g.mid;
+      for (let i = 0; i < g.count; i++) {
+        const slot = slots.current[i];
+        const swing = swings.current[i];
+        if (!slot || !swing) continue;
+        const d = i - a;
+        const toward = clamp(d, -1, 1);
+        const f = presence * toward + (1 - presence) * (i < g.mid ? -1 : 1);
+        const near = presence * Math.max(0, 1 - Math.abs(d));
+        const x = placeOf(i, a);
 
         slot.style.left = `${x - g.cardW / 2}px`;
         slot.style.top = `${g.rodY(x)}px`;
         slot.style.zIndex = String(100 - Math.round(Math.abs(d) * 4 * presence));
-        swing.style.transform = `perspective(700px) rotate(${theta[i].toFixed(2)}deg) rotateY(${(-f * g.turnDeg).toFixed(2)}deg) scale(${(1 + g.hoverScale * near).toFixed(4)})`;
-        const visual = visuals.current[i];
-        // Turned-away cutouts read as side-on when they are a touch darker.
-        if (visual?.dataset.cutout) visual.style.filter = `brightness(${(1 - 0.22 * Math.abs(f)).toFixed(3)})`;
+        swing.style.transform = `rotate(${theta[i].toFixed(2)}deg) scale(${(1 + g.hoverScale * near).toFixed(4)})`;
+
+        // Turning to face forward: the rest view swings edge-on, then the hover view swings in from the other edge.
+        const face = facesRef.current[i];
+        const restEl = restEls.current[i];
+        const frontEl = frontEls.current[i];
+        if (face && restEl && frontEl) {
+          const facing = 1 - Math.abs(f); // 0 = rest view, 1 = hover view square on
+          const dir = f < 0 ? -1 : 1;
+          if (face.flips) {
+            const base = face.fakeSide ? g.turnDeg : 0;
+            const out = clamp(facing / 0.5, 0, 1);
+            const into = clamp((facing - 0.5) / 0.5, 0, 1);
+            restEl.style.transform = `perspective(700px) rotateY(${(-dir * (base + (90 - base) * out)).toFixed(2)}deg)`;
+            restEl.style.opacity = facing < 0.5 ? '1' : '0';
+            frontEl.style.transform = `perspective(700px) rotateY(${(dir * 90 * (1 - into)).toFixed(2)}deg)`;
+            frontEl.style.opacity = facing < 0.5 ? '0' : '1';
+          }
+        }
       }
 
       const front = presence > 0.5 ? clamp(Math.round(a), 0, g.count - 1) : null;
@@ -295,7 +338,8 @@ export const CurvedRail: React.FC<CurvedRailProps> = ({ id, pieces, settings }) 
             {items.map(({ product, item }, i) => {
               // Positions and turns are animated by the loop above; these are the resting values for the first paint.
               const restX = x0 + i * step;
-              const cut = Boolean(cutoutOf(product));
+              const face = faces[i];
+              const hanger = item.hookType === 'HANGER' || item.hookType === 'CLIP';
               return (
                 <div
                   key={`${product.id}-${i}`}
@@ -328,36 +372,37 @@ export const CurvedRail: React.FC<CurvedRailProps> = ({ id, pieces, settings }) 
                   <div
                     ref={(node) => (swings.current[i] = node)}
                     className="absolute left-0"
-                    style={{
-                      top: hookLen,
-                      width: cardW,
-                      transformOrigin: '50% 0',
-                      transform: `perspective(700px) rotateY(${-restSide(i) * turnDeg}deg)`,
-                    }}
+                    style={{ top: hookLen, width: cardW, height: cardH + HANGER_NECK, transformOrigin: '50% 0' }}
                   >
-                    {(item.hookType === 'HANGER' || item.hookType === 'CLIP') && <Hanger width={cardW} />}
                     <div
                       ref={(node) => (visuals.current[i] = node)}
-                      data-cutout={cut ? '1' : undefined}
                       className="absolute left-0"
-                      style={{
-                        top: 9,
-                        width: cardW,
-                        height: cardH,
-                        filter: cut && turns ? 'brightness(0.78)' : undefined,
-                        transform: itemTransform(item),
-                      }}
+                      style={{ top: HANGER_NECK, width: cardW, height: cardH, transform: itemTransform(item) }}
                     >
-                      <ProductVisual product={product} shape="garment" width={300} className="object-top" />
-                      {!cut && (
-                        <div
-                          className="pointer-events-none absolute inset-0"
-                          style={{
-                            borderRadius: '42% 42% 9px 9px / 15% 15% 6px 6px',
-                            background: 'linear-gradient(90deg, rgba(0,0,0,0.2) 0%, rgba(255,255,255,0) 60%)',
-                          }}
-                        />
-                      )}
+                      {/* rest view (by default the side photo), as on the Hand Rail */}
+                      <span
+                        ref={(node) => (restEls.current[i] = node)}
+                        className="absolute top-0 block"
+                        style={{
+                          left: (cardW - face.restW) / 2,
+                          width: face.restW,
+                          height: cardH,
+                          transform: face.fakeSide ? `perspective(700px) rotateY(${-restSide(i) * turnDeg}deg)` : undefined,
+                          filter: face.fakeSide ? 'brightness(0.82)' : undefined,
+                        }}
+                      >
+                        {hanger && <WoodenHanger width={face.restW} bar={item.hookType === 'CLIP'} />}
+                        <FaceImage src={face.restSrc} alt="" cutout={face.views.cutout} />
+                      </span>
+                      {/* hover view (by default the front), turned in as the rest view goes edge-on */}
+                      <span
+                        ref={(node) => (frontEls.current[i] = node)}
+                        className="absolute inset-0 block"
+                        style={{ opacity: face.flips ? 0 : 1, visibility: face.flips ? undefined : 'hidden' }}
+                      >
+                        {hanger && <WoodenHanger width={cardW} bar={item.hookType === 'CLIP'} />}
+                        <FaceImage src={face.hoverSrc} alt="" cutout={face.views.cutout} />
+                      </span>
                     </div>
                   </div>
                 </div>

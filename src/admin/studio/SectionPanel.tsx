@@ -230,7 +230,7 @@ function ItemCalibrator({ section, onPickProduct }: { section: StorefrontSection
                       </label>
                     </>
                   )}
-                  {section.type === 'STRAIGHT_RAIL' && (
+                  {(section.type === 'STRAIGHT_RAIL' || section.type === 'CURVED_HERO_RAIL') && (
                     <>
                       <ViewSelect label="View at rest" value={item.restViewRole} views={views} onChange={(restViewRole) => patch(i, { restViewRole })} />
                       <ViewSelect label="View on hover" value={item.hoverViewRole} views={views} onChange={(hoverViewRole) => patch(i, { hoverViewRole })} />
