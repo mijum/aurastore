@@ -25,6 +25,8 @@ const MAX_SWING = 18;
 const BREEZE_DEG = 1.4;
 const AIR_GAIN = 0.3; // pointer push: grows with the square of its speed, like drag…
 const AIR_CAP = 1200; // …up to a gust: a flick of the mouse swings a garment about 10 degrees, not over the rod
+const AIR_REACH = 0.9; // the push fades over this many garment spacings, so mostly the garment under the cursor sways
+const PART_REACH = 3; // garments this many places from the one in front don't move aside
 const HOOK_GAIN = 0.1; // swing from the hook's own acceleration
 const FOCUS_IN = 9; // how fast the rail responds to a pointer arriving (per second)
 const FOCUS_OUT = 3.2; // and how gently it relaxes once the pointer leaves
@@ -138,7 +140,11 @@ export const CurvedRail: React.FC<CurvedRailProps> = ({ id, pieces, settings }) 
       const engaged = g.turns && (ptr.active || chosen.current !== null);
       const targetX = chosen.current !== null ? g.x0 + chosen.current * g.step : ptr.x;
       if (engaged && presence < 0.02) focusX = targetX; // arrive where the pointer is, don't sweep across
-      const placeOf = (i: number, a: number) => g.x0 + i * g.step + g.push * clamp(i - a, -1, 1) * presence;
+      // Neighbours slide aside to make room; the slide fades out PART_REACH places away, so the far ends of the rail stay put.
+      const placeOf = (i: number, a: number) => {
+        const d = i - a;
+        return g.x0 + i * g.step + g.push * clamp(d, -1, 1) * clamp((PART_REACH - Math.abs(d)) / (PART_REACH - 1), 0, 1) * presence;
+      };
 
       for (let s = 1; s <= steps; s++) {
         const t = now / 1000 - elapsed + s * dt;
@@ -158,7 +164,7 @@ export const CurvedRail: React.FC<CurvedRailProps> = ({ id, pieces, settings }) 
           }
           lastX[i] = x;
           const breeze = BREEZE_DEG * (0.6 * Math.sin(t * 0.7 + x * 0.005) + 0.4 * Math.sin(t * 1.6 + x * 0.013 + i));
-          const dx = ptr.active && g.turns ? (x - ptr.x) / (1.4 * g.step || 1) : 9;
+          const dx = ptr.active && g.turns ? (x - ptr.x) / (AIR_REACH * g.step || 1) : 9;
           const air = -AIR_GAIN * clamp((ptr.vx * Math.abs(ptr.vx)) / 1000, -AIR_CAP, AIR_CAP) * Math.exp(-dx * dx);
           omega[i] += (-SPRING * (theta[i] - breeze) - DAMPING * omega[i] + air + HOOK_GAIN * accel) * dt;
           theta[i] = clamp(theta[i] + omega[i] * dt, -MAX_SWING, MAX_SWING);
@@ -243,16 +249,26 @@ export const CurvedRail: React.FC<CurvedRailProps> = ({ id, pieces, settings }) 
     ptr.lastT = now;
   };
 
+  /** Only the band where the garments hang counts as hovering, not the empty rod or the space below it. */
+  const overGarments = (e: React.PointerEvent) => {
+    const rect = stageEl.current?.getBoundingClientRect();
+    if (!rect) return false;
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const top = rodY(x);
+    return x >= x0 - cardW / 2 && x <= x0 + span + cardW / 2 && y >= top - 8 && y <= top + hookLen + HANGER_NECK + cardH + 8;
+  };
+
   const onPointerMove = (e: React.PointerEvent) => {
     if (e.pointerType !== 'mouse' && e.buttons === 0) return;
     trackPointer(e);
-    pointer.current.active = true;
+    pointer.current.active = overGarments(e);
     chosen.current = null;
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
     trackPointer(e);
-    pointer.current.active = true;
+    pointer.current.active = overGarments(e);
     pointer.current.vx = 0;
     if (e.pointerType !== 'mouse') chosen.current = null;
   };
@@ -260,7 +276,7 @@ export const CurvedRail: React.FC<CurvedRailProps> = ({ id, pieces, settings }) 
   /** Touch: the garment under the finger stays in front after lifting it, so a second tap can open it. */
   const onPointerUp = (e: React.PointerEvent) => {
     if (e.pointerType === 'mouse') return;
-    chosen.current = indexAt(e.clientX);
+    chosen.current = overGarments(e) ? indexAt(e.clientX) : null;
     pointer.current.active = false;
   };
 
