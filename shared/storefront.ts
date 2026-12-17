@@ -4,6 +4,9 @@
  * missing setting renders exactly as before.
  */
 
+/** Sent by the Storefront Studio to its preview frame after every saved change. */
+export const PREVIEW_RELOAD_MESSAGE = 'aura:storefront-reload';
+
 export const SECTION_TYPES = ['CURVED_HERO_RAIL', 'RUNWAY_LOOKS', 'STRAIGHT_RAIL', 'ORBIT', 'PRODUCTS_GRID'] as const;
 export type SectionType = (typeof SECTION_TYPES)[number];
 export type ViewRole = 'FRONT' | 'SIDE' | 'BACK';

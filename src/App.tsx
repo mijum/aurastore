@@ -35,6 +35,7 @@ const InventoryPage = React.lazy(() => import('./admin/AdminPages').then((module
 const CouponsPage = React.lazy(() => import('./admin/AdminPages').then((module) => ({ default: module.CouponsPage })));
 const SettingsPage = React.lazy(() => import('./admin/AdminPages').then((module) => ({ default: module.SettingsPage })));
 const UsersPage = React.lazy(() => import('./Users/UsersPage').then((module) => ({ default: module.UsersPage })));
+const StorefrontStudioPage = React.lazy(() => import('./admin/studio/StorefrontStudio').then((module) => ({ default: module.StorefrontStudioPage })));
 
 // Scroll to top helper on route change
 function ScrollToTop() {
@@ -71,6 +72,7 @@ export function App() {
               <Route path="inventory" element={<InventoryPage />} />
               <Route path="coupons" element={<CouponsPage />} />
               <Route path="settings" element={<SettingsPage />} />
+              <Route path="storefront" element={<StorefrontStudioPage />} />
             </Route>
           </Route>
           <Route path="*" element={<NotFoundPage />} />

@@ -3,10 +3,7 @@ import { publicApi } from '../services/api';
 import { useStore } from './StoreContext';
 import { BUNDLE_DISCOUNT, LOOKS } from '../components/showcase/showcaseUtils';
 import { defaultHomepage } from '../../shared/defaultHomepage';
-import type { StorefrontPayload } from '../../shared/storefront';
-
-/** Sent by the Storefront Studio to its preview frame after every saved change. */
-export const PREVIEW_RELOAD_MESSAGE = 'aura:storefront-reload';
+import { PREVIEW_RELOAD_MESSAGE, type StorefrontPayload } from '../../shared/storefront';
 
 interface StorefrontState {
   storefront: StorefrontPayload;

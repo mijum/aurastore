@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { BarChart3, Boxes, ChevronRight, ClipboardList, FolderTree, LayoutDashboard, LogOut, Menu, PackageSearch, Settings, ShoppingBag, Store, Tags, UserCheck, Users, X } from 'lucide-react';
+import { BarChart3, Boxes, ChevronRight, ClipboardList, FolderTree, LayoutDashboard, LayoutTemplate, LogOut, Menu, PackageSearch, Settings, ShoppingBag, Store, Tags, UserCheck, Users, X } from 'lucide-react';
 import { useAdmin } from './AdminContext';
 
 const links = [
@@ -12,6 +12,7 @@ const links = [
   { to: '/admin/users', label: 'Users', icon: UserCheck },
   { to: '/admin/inventory', label: 'Inventory', icon: Boxes },
   { to: '/admin/coupons', label: 'Coupons', icon: Tags },
+  { to: '/admin/storefront', label: 'Storefront Studio', icon: LayoutTemplate },
   { to: '/admin/settings', label: 'Settings', icon: Settings },
 ];
 

@@ -25,28 +25,45 @@ const app = express();
 app.set('trust proxy', 1);
 
 // Security Headers via Helmet
+const connectSrc = ["'self'", env.CLIENT_URL, !isProduction && 'http://localhost:5173'].filter(Boolean) as string[];
+const cspDirectives = {
+  defaultSrc: ["'self'"],
+  scriptSrc: ["'self'", "'unsafe-inline'"],
+  styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+  fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+  imgSrc: ["'self'", 'data:', 'blob:', 'https:', 'http:'],
+  connectSrc,
+  // Same-site frames only: the Storefront Studio previews the store in a frame. Other sites still can't frame it.
+  frameSrc: ["'self'"],
+  frameAncestors: ["'self'"],
+  objectSrc: ["'none'"],
+  baseUri: ["'self'"],
+  formAction: ["'self'"],
+};
 app.use(
   helmet({
-    contentSecurityPolicy: {
-      directives: {
-        defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", "'unsafe-inline'"],
-        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
-        fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
-        imgSrc: ["'self'", 'data:', 'blob:', 'https:', 'http:'],
-        connectSrc: ["'self'", env.CLIENT_URL, !isProduction && 'http://localhost:5173'].filter(Boolean) as string[],
-        frameSrc: ["'none'"],
-        objectSrc: ["'none'"],
-        baseUri: ["'self'"],
-        formAction: ["'self'"],
-      },
-    },
+    contentSecurityPolicy: { directives: cspDirectives },
     crossOriginEmbedderPolicy: false,
     crossOriginResourcePolicy: { policy: 'cross-origin' },
     hsts: isProduction ? { maxAge: 31536000, includeSubDomains: true, preload: true } : false,
-    frameguard: { action: 'deny' },
+    frameguard: { action: 'sameorigin' },
     noSniff: true,
     referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+  })
+);
+
+// Admin pages only: the Media Studio removes backgrounds in the browser, which needs WebAssembly, the
+// library's generated code (new Function, blob: modules) and the AI model files from img.ly. Shoppers keep the policy above.
+const IMGLY_ASSETS = 'https://staticimgly.com';
+app.use(
+  '/admin',
+  helmet.contentSecurityPolicy({
+    directives: {
+      ...cspDirectives,
+      scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'", "'wasm-unsafe-eval'", 'blob:', IMGLY_ASSETS],
+      connectSrc: [...connectSrc, 'blob:', IMGLY_ASSETS],
+      workerSrc: ["'self'", 'blob:'],
+    },
   })
 );
 
