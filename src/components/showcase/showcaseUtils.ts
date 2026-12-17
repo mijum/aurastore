@@ -128,34 +128,6 @@ export function useElementWidth<T extends HTMLElement>(): [RefCallback<T>, numbe
   return [ref, width];
 }
 
-/** Eases a number toward `target` every animation frame (exponential approach). */
-export function useEased(target: number, rate = 0.14): number {
-  const [value, setValue] = useState(target);
-  const current = useRef(target);
-  useEffect(() => {
-    if (prefersReducedMotion()) {
-      current.current = target;
-      setValue(target);
-      return;
-    }
-    let frame = 0;
-    const step = () => {
-      const diff = target - current.current;
-      if (Math.abs(diff) < 0.0015) {
-        current.current = target;
-        setValue(target);
-        return;
-      }
-      current.current += diff * rate;
-      setValue(current.current);
-      frame = requestAnimationFrame(step);
-    };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
-  }, [target, rate]);
-  return value;
-}
-
 export interface LookPiece {
   slug: string;
   /** Pin position over the cut-out, in % of its width / height. */

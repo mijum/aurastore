@@ -1,10 +1,10 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { formatBDT } from '../../utils/formatters';
 import { Hanger, HangTag, ProductVisual, RailHook } from './RailParts';
 import { ProductStage } from './ProductStage';
-import { clamp, cutoutOf, fillTo, itemTransform, priceOf, useElementWidth, useEased, type ShelfPiece } from './showcaseUtils';
+import { clamp, cutoutOf, fillTo, itemTransform, prefersReducedMotion, priceOf, useElementWidth, type ShelfPiece } from './showcaseUtils';
 import type { SectionSettings } from '../../../shared/storefront';
 
 interface CurvedRailProps {
@@ -14,9 +14,25 @@ interface CurvedRailProps {
   settings: SectionSettings;
 }
 
+/*
+ * Each garment is a damped pendulum hanging from its hook (angle in degrees, positive = bottom swings left).
+ * Three things move it: a slow breeze that drifts along the rail, the air the pointer pushes as it moves,
+ * and the jolt of its own hook sliding when neighbours part.
+ */
+const SPRING = 48; // stiffness: about 1.1 swings a second
+const DAMPING = 2.1; // cloth in air settles within a few swings
+const MAX_SWING = 18;
+const BREEZE_DEG = 1.4;
+const AIR_GAIN = 0.3; // pointer push: grows with the square of its speed, like drag…
+const AIR_CAP = 1200; // …up to a gust: a flick of the mouse swings a garment about 10 degrees, not over the rod
+const HOOK_GAIN = 0.1; // swing from the hook's own acceleration
+const FOCUS_IN = 9; // how fast the rail responds to a pointer arriving (per second)
+const FOCUS_OUT = 3.2; // and how gently it relaxes once the pointer leaves
+
 /**
- * Hero rail: garments hang side-on from a gently curved rod. Moving the pointer (or dragging on touch)
- * along the rail turns the garment underneath to face forward while its neighbours part.
+ * Hero rail: garments hang side-on from a gently curved rod and sway in a light breeze. The garment under
+ * the pointer (or chosen by drag, tap or arrow keys) turns to face forward while its neighbours part; moving
+ * the pointer pushes air that sets the nearby garments swinging. With nothing chosen the rail relaxes again.
  */
 export const CurvedRail: React.FC<CurvedRailProps> = ({ id, pieces, settings }) => {
   const [stageRef, width] = useElementWidth<HTMLDivElement>();
@@ -26,25 +42,23 @@ export const CurvedRail: React.FC<CurvedRailProps> = ({ id, pieces, settings }) 
   const mobile = width > 0 && width < 640;
   const count = width ? clamp(Math.floor(width / (mobile ? 40 : 72)), 7, 15) : 0;
   const items = useMemo(() => fillTo(pieces, count), [pieces, count]);
-
-  const [target, setTarget] = useState<number | null>(null);
-  const activeIndex = target ?? Math.floor(count / 2);
-  const a = useEased(activeIndex, Number(settings.followSpeed));
   const turns = settings.hoverPreset !== 'none';
+
+  /** The garment facing forward right now, or null while the rail is at rest (drives the caption and a11y). */
+  const [focusIndex, setFocusIndex] = useState<number | null>(null);
   const [stageIndex, setStageIndex] = useState<number | null>(null);
+
   const visuals = useRef<(HTMLDivElement | null)[]>([]);
+  const slots = useRef<(HTMLDivElement | null)[]>([]);
+  const swings = useRef<(HTMLDivElement | null)[]>([]);
+  const pointer = useRef({ x: 0, active: false, vx: 0, lastX: 0, lastT: 0 });
+  /** A garment chosen by keyboard or tap; it stays in front until the rail loses focus or the pointer moves. */
+  const chosen = useRef<number | null>(null);
+
   const getOrigin = useCallback(
     () => (stageIndex !== null ? visuals.current[stageIndex]?.getBoundingClientRect() : null),
     [stageIndex],
   );
-
-  if (pieces.length === 0) return null;
-
-  /** Click on the piece in front: lift it into the stage, open its page, or nothing (Studio setting). */
-  const open = (i: number) => {
-    if (settings.clickBehavior === 'stage') setStageIndex(i);
-    else if (settings.clickBehavior === 'product_page') navigate(`/product/${items[i].product.slug}`);
-  };
 
   const cardW = mobile ? 62 : 100;
   const cardH = mobile ? 82 : 128;
@@ -56,30 +70,173 @@ export const CurvedRail: React.FC<CurvedRailProps> = ({ id, pieces, settings }) 
   const x0 = (width - span) / 2;
   const step = count > 1 ? span / (count - 1) : 0;
   const push = cardW * (mobile ? 0.5 : 0.62);
-  const rodY = (x: number) => {
-    const u = (x - width / 2) / (width / 2 + 20);
-    return rodTop + sag * (1 - u * u);
+  const mid = (count - 1) / 2;
+  const turnDeg = Number(settings.turnDeg);
+  const hoverScale = Number(settings.hoverScale) * (mobile ? 5 / 6 : 1); // phones grow 5/6 as much
+  const rodY = useCallback(
+    (x: number) => {
+      const u = (x - width / 2) / (width / 2 + 20);
+      return rodTop + sag * (1 - u * u);
+    },
+    [width, rodTop, sag],
+  );
+  /** At rest every garment hangs side-on, turned away from the middle (or flat, with hover turning off). */
+  const restSide = (i: number) => (!turns ? 0 : i < mid ? -1 : 1);
+
+  // Everything the animation loop needs, refreshed on every render.
+  const geometry = useRef({ count, x0, step, push, mid, cardW, hookLen, turnDeg, hoverScale, rodY, turns, followSpeed: Number(settings.followSpeed) });
+  geometry.current = { count, x0, step, push, mid, cardW, hookLen, turnDeg, hoverScale, rodY, turns, followSpeed: Number(settings.followSpeed) };
+
+  useEffect(() => {
+    const el = stageEl.current;
+    if (!el || count === 0) return;
+    const reduced = prefersReducedMotion();
+    const theta = new Float64Array(count);
+    const omega = new Float64Array(count);
+    const lastX = new Float64Array(count).fill(NaN);
+    const lastV = new Float64Array(count);
+    let presence = 0; // 0 = at rest, 1 = a garment is fully in front
+    let focusX = 0;
+    let shownFocus: number | null = null;
+    let frame = 0;
+    let last = performance.now();
+    let visible = true;
+
+    const tick = (now: number) => {
+      frame = requestAnimationFrame(tick);
+      if (!visible) {
+        last = now;
+        return;
+      }
+      const dt = Math.min(0.033, (now - last) / 1000);
+      last = now;
+      const t = now / 1000;
+      const g = geometry.current;
+      const ptr = pointer.current;
+      ptr.vx *= Math.exp(-dt * 10); // a still pointer stops pushing air
+
+      const engaged = g.turns && (ptr.active || chosen.current !== null);
+      const targetX = chosen.current !== null ? g.x0 + chosen.current * g.step : ptr.x;
+      if (engaged && presence < 0.02) focusX = targetX; // arrive where the pointer is, don't sweep across
+      if (engaged) focusX += (targetX - focusX) * (1 - Math.pow(1 - clamp(g.followSpeed, 0.01, 1), dt * 60));
+      presence += ((engaged ? 1 : 0) - presence) * (1 - Math.exp(-dt * (engaged ? FOCUS_IN : FOCUS_OUT)));
+      const a = g.step ? (focusX - g.x0) / g.step : g.mid;
+
+      for (let i = 0; i < g.count; i++) {
+        const slot = slots.current[i];
+        const swing = swings.current[i];
+        if (!slot || !swing) continue;
+        const d = i - a;
+        const toward = clamp(d, -1, 1);
+        const f = presence * toward + (1 - presence) * (g.turns ? (i < g.mid ? -1 : 1) : 0);
+        const near = presence * Math.max(0, 1 - Math.abs(d));
+        const x = g.x0 + i * g.step + g.push * toward * presence;
+
+        if (!reduced) {
+          // The hook's own acceleration (neighbours parting) swings the garment the other way.
+          let accel = 0;
+          if (!Number.isNaN(lastX[i])) {
+            const v = (x - lastX[i]) / Math.max(dt, 1e-3);
+            accel = clamp((v - lastV[i]) / Math.max(dt, 1e-3), -3000, 3000);
+            lastV[i] = v;
+          }
+          lastX[i] = x;
+          const breeze = BREEZE_DEG * (0.6 * Math.sin(t * 0.7 + x * 0.005) + 0.4 * Math.sin(t * 1.6 + x * 0.013 + i));
+          const dx = ptr.active && g.turns ? (x - ptr.x) / (1.4 * g.step || 1) : 9;
+          const air = -AIR_GAIN * clamp((ptr.vx * Math.abs(ptr.vx)) / 1000, -AIR_CAP, AIR_CAP) * Math.exp(-dx * dx);
+          omega[i] += (-SPRING * (theta[i] - breeze) - DAMPING * omega[i] + air + HOOK_GAIN * accel) * dt;
+          theta[i] = clamp(theta[i] + omega[i] * dt, -MAX_SWING, MAX_SWING);
+        }
+
+        slot.style.left = `${x - g.cardW / 2}px`;
+        slot.style.top = `${g.rodY(x)}px`;
+        slot.style.zIndex = String(100 - Math.round(Math.abs(d) * 4 * presence));
+        swing.style.transform = `perspective(700px) rotate(${theta[i].toFixed(2)}deg) rotateY(${(-f * g.turnDeg).toFixed(2)}deg) scale(${(1 + g.hoverScale * near).toFixed(4)})`;
+        const visual = visuals.current[i];
+        // Turned-away cutouts read as side-on when they are a touch darker.
+        if (visual?.dataset.cutout) visual.style.filter = `brightness(${(1 - 0.22 * Math.abs(f)).toFixed(3)})`;
+      }
+
+      const front = presence > 0.5 ? clamp(Math.round(a), 0, g.count - 1) : null;
+      if (front !== shownFocus) {
+        shownFocus = front;
+        setFocusIndex(front);
+      }
+    };
+
+    const io = new IntersectionObserver(([entry]) => (visible = entry.isIntersecting));
+    io.observe(el);
+    frame = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(frame);
+      io.disconnect();
+    };
+  }, [count]);
+
+  if (pieces.length === 0) return null;
+
+  /** Click on the piece in front: lift it into the stage, open its page, or nothing (Studio setting). */
+  const open = (i: number) => {
+    if (settings.clickBehavior === 'stage') setStageIndex(i);
+    else if (settings.clickBehavior === 'product_page') navigate(`/product/${items[i].product.slug}`);
   };
 
   const indexAt = (clientX: number) => {
     const rect = stageEl.current?.getBoundingClientRect();
-    if (!rect || step === 0) return activeIndex;
+    if (!rect || step === 0) return Math.round(mid);
     return clamp(Math.round((clientX - rect.left - x0) / step), 0, count - 1);
   };
 
+  const trackPointer = (e: React.PointerEvent) => {
+    const rect = stageEl.current?.getBoundingClientRect();
+    if (!rect) return;
+    const ptr = pointer.current;
+    const x = e.clientX - rect.left;
+    const now = performance.now();
+    const dt = (now - ptr.lastT) / 1000;
+    if (ptr.active && dt > 0 && dt < 0.1) ptr.vx = 0.6 * ptr.vx + 0.4 * ((x - ptr.lastX) / dt);
+    ptr.x = x;
+    ptr.lastX = x;
+    ptr.lastT = now;
+  };
+
   const onPointerMove = (e: React.PointerEvent) => {
-    if (e.pointerType === 'mouse' || e.buttons > 0) setTarget(indexAt(e.clientX));
+    if (e.pointerType !== 'mouse' && e.buttons === 0) return;
+    trackPointer(e);
+    pointer.current.active = true;
+    chosen.current = null;
+  };
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    trackPointer(e);
+    pointer.current.active = true;
+    pointer.current.vx = 0;
+    if (e.pointerType !== 'mouse') chosen.current = null;
+  };
+
+  /** Touch: the garment under the finger stays in front after lifting it, so a second tap can open it. */
+  const onPointerUp = (e: React.PointerEvent) => {
+    if (e.pointerType === 'mouse') return;
+    chosen.current = indexAt(e.clientX);
+    pointer.current.active = false;
+  };
+
+  const onPointerLeave = (e: React.PointerEvent) => {
+    if (e.pointerType !== 'mouse') return;
+    pointer.current.active = false;
+    chosen.current = null;
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'ArrowRight') setTarget(clamp(activeIndex + 1, 0, count - 1));
-    else if (e.key === 'ArrowLeft') setTarget(clamp(activeIndex - 1, 0, count - 1));
-    else if (e.key === 'Enter' || e.key === ' ') open(activeIndex);
+    const from = chosen.current ?? focusIndex ?? Math.round(mid);
+    if (e.key === 'ArrowRight') chosen.current = clamp(focusIndex === null ? from : from + 1, 0, count - 1);
+    else if (e.key === 'ArrowLeft') chosen.current = clamp(focusIndex === null ? from : from - 1, 0, count - 1);
+    else if ((e.key === 'Enter' || e.key === ' ') && focusIndex !== null) open(focusIndex);
     else return;
     e.preventDefault();
   };
 
-  const current = items[activeIndex]?.product;
+  const current = focusIndex !== null ? items[focusIndex]?.product : undefined;
 
   return (
     <section id={id} className="isolate relative scroll-mt-20 overflow-hidden bg-white pt-12 sm:pt-16">
@@ -97,12 +254,15 @@ export const CurvedRail: React.FC<CurvedRailProps> = ({ id, pieces, settings }) 
         className="relative w-full touch-pan-y select-none outline-none focus-visible:ring-2 focus-visible:ring-neutral-900/20"
         style={{ height: stageH }}
         onPointerMove={onPointerMove}
-        onPointerDown={(e) => setTarget(indexAt(e.clientX))}
+        onPointerDown={onPointerDown}
+        onPointerUp={onPointerUp}
+        onPointerLeave={onPointerLeave}
         onKeyDown={onKeyDown}
+        onBlur={() => (chosen.current = null)}
         tabIndex={0}
         role="listbox"
         aria-label="Collection rail. Use the arrow keys to browse and Enter to open a piece."
-        aria-activedescendant={current ? `rail-item-${activeIndex}` : undefined}
+        aria-activedescendant={current ? `rail-item-${focusIndex}` : undefined}
       >
         {width > 0 && (
           <>
@@ -133,32 +293,29 @@ export const CurvedRail: React.FC<CurvedRailProps> = ({ id, pieces, settings }) 
             </svg>
 
             {items.map(({ product, item }, i) => {
-              const d = i - a;
-              // With hover set to "none" the pieces stay side-on and in place.
-              const f = turns ? clamp(d, -1, 1) : 0;
-              const near = turns ? Math.max(0, 1 - Math.abs(d)) : 0;
-              const x = x0 + i * step + push * f;
-              const y = rodY(x);
-              const rot = -f * Number(settings.turnDeg);
-              // Phones grow 5/6 as much (0.25 against the desktop's 0.3 by default).
-              const scale = 1 + Number(settings.hoverScale) * (mobile ? 5 / 6 : 1) * near;
-              const isActive = i === activeIndex;
+              // Positions and turns are animated by the loop above; these are the resting values for the first paint.
+              const restX = x0 + i * step;
+              const cut = Boolean(cutoutOf(product));
               return (
                 <div
                   key={`${product.id}-${i}`}
+                  ref={(node) => (slots.current[i] = node)}
                   id={`rail-item-${i}`}
+                  data-studio-product={product.id}
                   role="option"
-                  aria-selected={isActive}
+                  aria-selected={i === focusIndex}
                   aria-label={`${product.name}, ${formatBDT(priceOf(product))}`}
                   className="absolute cursor-pointer"
                   style={{
-                    left: x - cardW / 2,
-                    top: y,
+                    left: restX - cardW / 2,
+                    top: rodY(restX),
                     width: cardW,
-                    zIndex: 100 - Math.round(Math.abs(d) * 4),
                     visibility: stageIndex === i ? 'hidden' : undefined,
                   }}
-                  onClick={() => (isActive ? open(i) : setTarget(i))}
+                  onClick={() => {
+                    if (i === focusIndex) open(i);
+                    else chosen.current = i;
+                  }}
                 >
                   {item.hookType !== 'NONE' && <RailHook length={hookLen} />}
                   {item.showPriceTag && (
@@ -169,34 +326,35 @@ export const CurvedRail: React.FC<CurvedRailProps> = ({ id, pieces, settings }) 
                     />
                   )}
                   <div
+                    ref={(node) => (swings.current[i] = node)}
                     className="absolute left-0"
                     style={{
                       top: hookLen,
                       width: cardW,
                       transformOrigin: '50% 0',
-                      transform: `perspective(700px) rotateY(${rot}deg) scale(${scale})`,
+                      transform: `perspective(700px) rotateY(${-restSide(i) * turnDeg}deg)`,
                     }}
                   >
                     {(item.hookType === 'HANGER' || item.hookType === 'CLIP') && <Hanger width={cardW} />}
                     <div
                       ref={(node) => (visuals.current[i] = node)}
+                      data-cutout={cut ? '1' : undefined}
                       className="absolute left-0"
                       style={{
                         top: 9,
                         width: cardW,
                         height: cardH,
-                        // Turned-away cutouts read as side-on when they are a touch darker.
-                        filter: cutoutOf(product) ? `brightness(${(1 - 0.22 * Math.abs(f)).toFixed(3)})` : undefined,
+                        filter: cut && turns ? 'brightness(0.78)' : undefined,
                         transform: itemTransform(item),
                       }}
                     >
                       <ProductVisual product={product} shape="garment" width={300} className="object-top" />
-                      {!cutoutOf(product) && (
+                      {!cut && (
                         <div
                           className="pointer-events-none absolute inset-0"
                           style={{
                             borderRadius: '42% 42% 9px 9px / 15% 15% 6px 6px',
-                            background: `linear-gradient(90deg, rgba(0,0,0,${0.28 * Math.abs(f)}) 0%, rgba(255,255,255,0) 60%)`,
+                            background: 'linear-gradient(90deg, rgba(0,0,0,0.2) 0%, rgba(255,255,255,0) 60%)',
                           }}
                         />
                       )}
@@ -210,9 +368,13 @@ export const CurvedRail: React.FC<CurvedRailProps> = ({ id, pieces, settings }) 
       </div>
 
       <div className="mx-auto flex max-w-[1400px] flex-col gap-6 px-5 pb-12 sm:flex-row sm:items-end sm:justify-between sm:px-10 sm:pb-16">
-        <div key={current?.id} className="animate-fade-in" aria-live="polite">
-          <p className="text-[15px] font-semibold text-neutral-900">{current?.name}</p>
-          <p className="mt-0.5 text-[15px] text-neutral-700">{current ? formatBDT(priceOf(current)) : ''}</p>
+        <div key={current?.id ?? 'rest'} className="min-h-[46px] animate-fade-in" aria-live="polite">
+          {current && (
+            <>
+              <p className="text-[15px] font-semibold text-neutral-900">{current.name}</p>
+              <p className="mt-0.5 text-[15px] text-neutral-700">{formatBDT(priceOf(current))}</p>
+            </>
+          )}
         </div>
         <div className="sm:text-right">
           <p className="max-w-xs text-lg font-bold leading-snug text-neutral-900 sm:ml-auto">{String(settings.body)}</p>
