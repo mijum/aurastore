@@ -1,4 +1,5 @@
 import type { DeliveryMethod, Order, PaymentMethod, Product, ShippingSettings } from '../types';
+import type { StorefrontPayload } from '../../shared/storefront';
 
 type ApiEnvelope<T> = { success: boolean; data: T; message: string; details?: unknown };
 
@@ -133,6 +134,7 @@ export const publicApi = {
   productBySlug: (slug: string) => request<Product>(`/api/products/slug/${encodeURIComponent(slug)}`),
   categories: () => request<any[]>('/api/categories'),
   shippingSettings: () => request<ShippingSettings>('/api/shipping-settings'),
+  storefront: (preview: boolean) => request<StorefrontPayload>(`/api/storefront${preview ? '?preview=draft' : ''}`),
   orderHistory: (accountId: string, accountEmail: string) =>
     request<Order[]>('/api/orders/history', {
       method: 'POST', body: JSON.stringify({ accountId, accountEmail }),
@@ -158,6 +160,7 @@ export const publicApi = {
     customer: Record<string, string>;
     items: Array<{ productId: string; quantity: number; selectedSize?: string; selectedColor?: { name: string; hex: string } }>;
     couponCode?: string;
+    lookId?: string;
     deliveryMethod: DeliveryMethod;
     paymentMethod: PaymentMethod;
     idempotencyKey?: string;

@@ -8,6 +8,7 @@ import { MobileNav } from './components/layout/MobileNav';
 import { CartDrawer } from './components/layout/CartDrawer';
 import { QuickViewModal } from './components/product/QuickViewModal';
 import { Footer } from './components/layout/Footer';
+import { StorefrontProvider } from './context/StorefrontContext';
 
 // Pages
 import { HomePage } from './pages/HomePage';
@@ -80,6 +81,7 @@ export function App() {
   }
   return (
     <ErrorBoundary>
+      <StorefrontProvider>
       <div className="flex flex-col min-h-screen">
         <ScrollToTop />
         <AnnouncementBar />
@@ -107,6 +109,7 @@ export function App() {
 
         <Footer />
       </div>
+      </StorefrontProvider>
     </ErrorBoundary>
   );
 }

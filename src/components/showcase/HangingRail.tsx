@@ -1,30 +1,26 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Product } from '../../types';
+import { Link, useNavigate } from 'react-router-dom';
 import { formatBDT } from '../../utils/formatters';
 import { FaceImage, HangTag, METAL_ROD, RailHook, WoodenHanger } from './RailParts';
 import { ProductStage } from './ProductStage';
 import { atRest, type Spring, stepSpring } from './springs';
-import { clamp, fillTo, fitBox, hangsOnBar, prefersReducedMotion, priceOf, useElementWidth, viewsOf } from './showcaseUtils';
+import { clamp, fillTo, fitBox, itemTransform, prefersReducedMotion, priceOf, useElementWidth, viewsOf, type ShelfPiece } from './showcaseUtils';
+import type { SectionSettings } from '../../../shared/storefront';
 
 interface HangingRailProps {
   id?: string;
-  products: Product[];
-  variant?: 'apparel' | 'bags';
-  /** Two-part label above the rail, e.g. ['Bags', 'Hang on the rail']. */
-  label: [string, string];
-  /** Line under the rail while nothing is pointed at; it gives way to the product's name. */
-  tagline: string;
-  ctaHref: string;
-  tone?: 'white' | 'mist';
-  /** Items on a wide screen; fewer are hung when they would not fit. */
-  count?: number;
+  pieces: ShelfPiece[];
+  /**
+   * Studio settings (SECTION_FIELDS.STRAIGHT_RAIL): label, tagline (the line under the rail while nothing is
+   * pointed at), button, rail style and background, hover and click behaviour, how many pieces hang on a wide
+   * screen (fewer when they would not fit), and how fast the slots part (pushSpeed: 6.8 springs open like the
+   * reference, ~57 % of the way at 0.3 s, ~98 % at 0.8 s).
+   */
+  settings: SectionSettings;
 }
 
 /** A front view turned this far reads as a side view (|cos| ~0.41, within the reference's side widths). */
 const SIDE_TURN = 66;
-/** Slots spring open like the reference: ~57 % of the way at 0.3 s, ~98 % at 0.8 s. */
-const PUSH_OMEGA = 6.8;
 const ROD_Y = 14;
 
 // Timings fitted to the reference recording, frame by frame.
@@ -60,33 +56,37 @@ const geometryFor = (bags: boolean, width: number, count: number): Geometry => {
  * Straight rail in the reference's manner. Pieces hang side-on; pointing at one turns it to face you while the
  * rest slide apart along the rod, and clicking it lifts it into the product stage where it can be turned round.
  */
-export const HangingRail: React.FC<HangingRailProps> = ({
-  id,
-  products,
-  variant = 'apparel',
-  label,
-  tagline,
-  ctaHref,
-  tone = 'white',
-  count = variant === 'bags' ? 9 : 10,
-}) => {
-  const bags = variant === 'bags';
+export const HangingRail: React.FC<HangingRailProps> = ({ id, pieces: shelf, settings }) => {
+  const bags = settings.variant === 'bags';
+  const tone = settings.tone === 'mist' ? 'mist' : 'white';
+  const count = Number(settings.itemCount);
+  const turns = settings.hoverPreset !== 'none';
+  const navigate = useNavigate();
   const [measureRef, width] = useElementWidth<HTMLDivElement>();
   const geo = useMemo(() => (width ? geometryFor(bags, width, count) : null), [bags, width, count]);
-  const items = useMemo(() => (geo ? fillTo(products, geo.n) : []), [products, geo]);
+  const items = useMemo(() => (geo ? fillTo(shelf, geo.n) : []), [shelf, geo]);
   const pieces = useMemo(
     () =>
-      items.map((product) => {
+      items.map(({ product, item }) => {
         const views = viewsOf(product, bags ? 0.9 : 0.78);
         const box = geo ? fitBox(views.aspect, geo.maxW, geo.maxH) : { w: 0, h: 0 };
         const garment = product.category === 'Clothing';
         const neck = garment ? Math.max(8, box.w * 0.075) : 0;
+        // At rest: the view set in the Studio. A side view without a real side photo is the front turned away.
+        const restSideReal = item.restViewRole === 'SIDE' && Boolean(views.side);
+        const rest = {
+          src: item.restViewRole === 'SIDE' ? views.side ?? views.front : item.restViewRole === 'BACK' ? views.back ?? views.front : views.front,
+          turn: item.restViewRole === 'SIDE' && !views.side ? SIDE_TURN : 0,
+          dim: item.restViewRole === 'SIDE' && !views.side,
+        };
+        const hoverSrc = item.hoverViewRole === 'SIDE' ? views.side ?? views.front : item.hoverViewRole === 'BACK' ? views.back ?? views.front : views.front;
         // A real side photo hangs at the front's height, but no wider than about its slot: a round beanie or a
         // three-quarter belt would otherwise cover its neighbours while the rail is at rest.
-        const side = views.side && geo ? fitBox(views.sideAspect, Math.min(geo.maxW, geo.pitch * 1.1), box.h) : box;
-        return { product, views, box, side, garment, neck, delta: geo ? Math.max(0, box.w + 2 * geo.air - geo.pitch) : 0 };
+        const side = restSideReal && geo ? fitBox(views.sideAspect, Math.min(geo.maxW, geo.pitch * 1.1), box.h) : box;
+        const delta = geo && turns ? Math.max(0, box.w + 2 * geo.air - geo.pitch) : 0;
+        return { product, item, views, rest, hoverSrc, box, side, garment, neck, delta };
       }),
-    [items, geo, bags],
+    [items, geo, bags, turns],
   );
 
   const [active, setActive] = useState<number | null>(null);
@@ -106,6 +106,8 @@ export const HangingRail: React.FC<HangingRailProps> = ({
   const openedByKeyboard = useRef(false);
   const layoutData = useRef({ width, geo, pieces });
   layoutData.current = { width, geo, pieces };
+  const pushOmega = useRef(0);
+  pushOmega.current = Number(settings.pushSpeed);
 
   /** Place every slot from the springs: a centred row whose slot widths grow and shrink independently. */
   const layoutSlots = useCallback(() => {
@@ -130,7 +132,7 @@ export const HangingRail: React.FC<HangingRailProps> = ({
       let moving = false;
       springs.current.forEach((s, i) => {
         const goal = target.current === i ? 1 : 0;
-        stepSpring(s, goal, PUSH_OMEGA, dt);
+        stepSpring(s, goal, pushOmega.current, dt);
         if (atRest(s, goal)) {
           s.x = goal;
           s.v = 0;
@@ -193,9 +195,12 @@ export const HangingRail: React.FC<HangingRailProps> = ({
     [],
   );
 
+  /** Open a piece: lift it into the stage, go to its page, or nothing (Studio setting). */
   const open = (i: number, byKeyboard: boolean) => {
-    openedByKeyboard.current = byKeyboard;
     activate(i);
+    if (settings.clickBehavior === 'product_page') navigate(`/product/${pieces[i].product.slug}`);
+    if (settings.clickBehavior !== 'stage') return;
+    openedByKeyboard.current = byKeyboard;
     stageRef.current = i;
     setStageIndex(i);
   };
@@ -220,7 +225,7 @@ export const HangingRail: React.FC<HangingRailProps> = ({
 
   const getOrigin = useCallback(() => (stageRef.current !== null ? frontEls.current[stageRef.current]?.getBoundingClientRect() : null), []);
 
-  if (products.length === 0) return null;
+  if (shelf.length === 0) return null;
 
   const motion = calm ? CALM : MOTION;
   const railH = geo ? ROD_Y + geo.hook + Math.max(...pieces.map((p) => p.neck + p.box.h), 0) + 28 : 0;
@@ -229,9 +234,9 @@ export const HangingRail: React.FC<HangingRailProps> = ({
   return (
     <section id={id} className={`isolate relative scroll-mt-20 overflow-hidden py-14 sm:py-20 ${tone === 'mist' ? 'bg-[#e8e9ed]' : 'bg-white'}`}>
       <p className="mb-8 flex items-center justify-center gap-3 px-5 text-[11px] font-semibold uppercase tracking-[0.22em] sm:mb-12 sm:text-xs">
-        <span className="text-neutral-900">{label[0]}</span>
+        <span className="text-neutral-900">{String(settings.eyebrow)}</span>
         <span className="h-3.5 w-px bg-neutral-300" aria-hidden="true" />
-        <span className="text-neutral-400">{label[1]}</span>
+        <span className="text-neutral-400">{String(settings.eyebrowMuted)}</span>
       </p>
 
       <div
@@ -263,10 +268,11 @@ export const HangingRail: React.FC<HangingRailProps> = ({
         ))}
 
         {geo &&
-          pieces.map(({ product, views, box, side, garment, neck }, i) => {
-            const isActive = active === i;
+          pieces.map(({ product, item, views, rest, hoverSrc, box, side, garment, neck }, i) => {
+            // With hover set to "none" pieces keep their rest view; the name below still changes.
+            const isActive = turns && active === i;
             const top = ROD_Y + geo.hook + neck;
-            const sideRest = views.side ? 0 : SIDE_TURN;
+            const hanger = item.hookType === 'HANGER' || item.hookType === 'CLIP';
             return (
               <button
                 key={`${product.id}-${i}`}
@@ -284,44 +290,48 @@ export const HangingRail: React.FC<HangingRailProps> = ({
                   className="pointer-events-none absolute left-1/2 top-0 block h-full w-0"
                   style={{ visibility: stageIndex === i ? 'hidden' : undefined }}
                 >
-                  <span className="absolute left-0" style={{ top: ROD_Y }}>
-                    <RailHook length={geo.hook + (garment ? 2 : 8)} />
-                  </span>
+                  {item.hookType !== 'NONE' && (
+                    <span className="absolute left-0" style={{ top: ROD_Y }}>
+                      <RailHook length={geo.hook + (garment ? 2 : 8)} />
+                    </span>
+                  )}
 
-                  <span className="absolute block" style={{ left: -box.w / 2, top, width: box.w, height: box.h }}>
-                    {/* side view at rest: a real profile photo, or the front turned away */}
+                  <span className="absolute block" style={{ left: -box.w / 2, top, width: box.w, height: box.h, transform: itemTransform(item) }}>
+                    {/* view at rest (by default the side): a real photo, or the front turned away */}
                     <span
                       className="absolute top-0 block"
                       style={{
                         left: (box.w - side.w) / 2,
                         width: side.w,
                         height: side.h,
-                        transform: `perspective(800px) rotateY(${isActive && !calm ? 90 : sideRest}deg)`,
+                        transform: `perspective(800px) rotateY(${isActive && !calm ? 90 : rest.turn}deg)`,
                         opacity: isActive ? 0 : 1,
                         transition: isActive ? motion.sideIn : motion.sideOut,
-                        filter: views.side ? undefined : 'brightness(0.88)',
+                        filter: rest.dim ? 'brightness(0.88)' : undefined,
                       }}
                     >
-                      {garment && <WoodenHanger width={side.w} bar={hangsOnBar(product)} />}
-                      <FaceImage src={views.side ?? views.front} alt="" cutout={views.cutout} shape={garment ? 'garment' : 'bag'} />
+                      {hanger && <WoodenHanger width={side.w} bar={item.hookType === 'CLIP'} />}
+                      <FaceImage src={rest.src} alt="" cutout={views.cutout} shape={garment ? 'garment' : 'bag'} />
                     </span>
 
-                    {/* front view, faded in once the side view is edge-on */}
+                    {/* view on hover (by default the front), faded in once the rest view is edge-on */}
                     <span
                       ref={(el) => (frontEls.current[i] = el)}
                       className="absolute inset-0 block"
                       style={{ opacity: isActive ? 1 : 0, transition: isActive ? motion.frontIn : motion.frontOut }}
                     >
-                      {garment && <WoodenHanger width={box.w} bar={hangsOnBar(product)} />}
-                      <FaceImage src={views.front} alt="" cutout={views.cutout} shape={garment ? 'garment' : 'bag'} />
+                      {hanger && <WoodenHanger width={box.w} bar={item.hookType === 'CLIP'} />}
+                      <FaceImage src={hoverSrc} alt="" cutout={views.cutout} shape={garment ? 'garment' : 'bag'} />
                     </span>
                   </span>
 
-                  <HangTag
-                    label={formatBDT(priceOf(product))}
-                    tilt={-9 + ((i * 7) % 11)}
-                    style={{ left: 3, top: ROD_Y + geo.hook - (garment ? 4 : 10) }}
-                  />
+                  {item.showPriceTag && (
+                    <HangTag
+                      label={formatBDT(priceOf(product))}
+                      tilt={item.tagAngleDeg ?? -9 + ((i * 7) % 11)}
+                      style={{ left: 3, top: ROD_Y + geo.hook - (garment ? 4 : 10) }}
+                    />
+                  )}
                   <span className="absolute -bottom-1 left-0 h-0.5 w-6 -translate-x-1/2 rounded-full bg-neutral-900 opacity-0 group-focus-visible:opacity-100" />
                 </span>
               </button>
@@ -336,7 +346,7 @@ export const HangingRail: React.FC<HangingRailProps> = ({
             activeProduct ? 'opacity-0' : 'opacity-100'
           }`}
         >
-          {tagline}
+          {String(settings.body)}
         </p>
         {activeProduct && (
           <p key={`${activeProduct.id}-${active}`} className="animate-fade-in text-sm font-semibold text-neutral-900 [grid-area:1/1]">
@@ -347,10 +357,10 @@ export const HangingRail: React.FC<HangingRailProps> = ({
 
       <div className="mt-5 flex justify-center">
         <Link
-          to={ctaHref}
+          to={String(settings.ctaHref)}
           className="rounded-full border border-neutral-300 bg-white/50 px-6 py-2.5 text-[13px] font-medium text-neutral-900 transition-colors hover:border-neutral-900 hover:bg-neutral-900 hover:text-white"
         >
-          Shop the Collection
+          {String(settings.ctaLabel)}
         </Link>
       </div>
 

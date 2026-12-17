@@ -2,16 +2,10 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Link, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { ShoppingBag, Heart, User as UserIcon, Search, Menu, X, Package, LogOut } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
+import { useStorefront } from '../../context/StorefrontContext';
 import { formatBDT } from '../../utils/formatters';
 
-/** Centre links, in the order the sections appear down the homepage. Hash links jump to those sections. */
-const NAV_LINKS: { label: string; to: string; hash?: string }[] = [
-  { label: 'Home', to: '/' },
-  { label: 'Runway', to: '/#runway', hash: '#runway' },
-  { label: 'Hand Rail', to: '/#apparel', hash: '#apparel' },
-  { label: 'Aura Orbit', to: '/#orbit', hash: '#orbit' },
-  { label: 'Products', to: '/shop' },
-];
+type NavItem = { label: string; to: string; hash?: string };
 
 export const AuraMark: React.FC<{ className?: string }> = ({ className = '' }) => (
   <span className={`inline-flex items-baseline font-display font-extrabold tracking-tight text-neutral-950 [font-stretch:85%] ${className}`}>
@@ -35,6 +29,12 @@ export const Navbar: React.FC = () => {
 
   const navigate = useNavigate();
   const location = useLocation();
+  // Centre links, set in the Storefront Studio. Hash links like /#runway jump to homepage sections.
+  const navLinks: NavItem[] = useStorefront().storefront.chrome.navLinks.map(({ label, href }) => ({
+    label,
+    to: href,
+    hash: href.startsWith('/#') ? href.slice(1) : undefined,
+  }));
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -81,7 +81,7 @@ export const Navbar: React.FC = () => {
     }
   };
 
-  const isActive = (link: (typeof NAV_LINKS)[number]) =>
+  const isActive = (link: NavItem) =>
     link.hash
       ? location.pathname === '/' && location.hash === link.hash
       : link.to === '/'
@@ -110,7 +110,7 @@ export const Navbar: React.FC = () => {
 
           {/* Centre: nav */}
           <nav className="hidden items-center gap-8 text-[15px] font-medium text-neutral-900 lg:flex" aria-label="Main">
-            {NAV_LINKS.map((link) => (
+            {navLinks.map((link) => (
               <NavLink
                 key={link.label}
                 to={link.to}

@@ -11,9 +11,9 @@ import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient, ProductStatus, ViewRole, type HookType, type Product, type StorefrontSectionType } from '../generated/prisma/client.js';
-import { SECTION_DEFAULTS, type SectionSettings } from '../shared/storefront.js';
-import { liveSnapshot, publishDraft } from '../server/src/storefront.js';
+import { PrismaClient, ProductStatus, ViewRole, type Product } from '../generated/prisma/client.js';
+import { defaultHomepage } from '../shared/defaultHomepage.js';
+import { liveSnapshot, publishDraft, writeDraft } from '../server/src/storefront.js';
 import { BUNDLE_DISCOUNT, LOOKS } from '../src/components/showcase/showcaseUtils.js';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -62,87 +62,17 @@ async function backfillAssets(products: Product[]) {
   return count;
 }
 
-/** Trousers hang from a clip bar, other clothes from a hanger, everything else from a ring hook. */
-const railHook = (product: Product, category: string): HookType =>
-  category !== 'Clothing' ? 'RING' : /trouser|pant|jean|chino|short/i.test(product.slug) ? 'CLIP' : 'HANGER';
-
 async function backfillSections() {
   if ((await prisma.storefrontSection.count()) > 0) return false;
-
-  // Same picks, in the same order, as the old homepage made from GET /api/products. Products that are not
-  // on sale right now are kept too: the storefront hides them until they are, as the old homepage did.
-  const products = await prisma.product.findMany({
-    include: { category: true, inventory: true },
-    orderBy: { featured: 'desc' },
-  });
-  const inCategories = (categories: string[]) => categories.flatMap((c) => products.filter((p) => p.category.name === c));
-  const inStock = (list: typeof products) =>
-    list.filter((p) => p.status === ProductStatus.ACTIVE && (p.inventory?.stockQuantity ?? 0) > 0);
-
-  const apparel = inCategories(['Clothing']);
-  const hero = inStock(apparel).length >= 3 ? apparel : [...apparel, ...inCategories(['Accessories'])];
-  const carry = inCategories(['Bags', 'Accessories']);
-  const shoesAndWatches = inCategories(['Shoes', 'Watches']);
-  const orbit = inStock(shoesAndWatches).length >= 5 ? shoesAndWatches : [...shoesAndWatches, ...inCategories(['Electronics'])];
-
-  const items = (list: typeof products, hook: (p: (typeof products)[number]) => HookType) =>
-    list.map((p, sortOrder) => ({ productId: p.id, sortOrder, hookType: hook(p) }));
-
-  const section = (slug: string, type: StorefrontSectionType, sortOrder: number, settings: SectionSettings = {}) => ({
-    slug,
-    type,
-    sortOrder,
-    settings: { ...SECTION_DEFAULTS[type], ...settings },
-  });
-
-  await prisma.$transaction(async (tx) => {
-    await tx.storefrontSection.create({
-      data: { ...section('rail', 'CURVED_HERO_RAIL', 0), items: { create: items(hero, () => 'HANGER') } },
-    });
-    const bySlug = new Map(products.map((p) => [p.slug, p]));
-    await tx.storefrontSection.create({
-      data: {
-        ...section('runway', 'RUNWAY_LOOKS', 1),
-        looks: {
-          create: LOOKS.map((look, sortOrder) => ({
-            title: look.title,
-            imageUrl: look.image,
-            imageAspect: look.aspect,
-            sortOrder,
-            discountType: 'PERCENT' as const,
-            discountValue: Math.round(BUNDLE_DISCOUNT * 100),
-            pins: {
-              create: look.pieces.flatMap((piece, i) => {
-                const product = bySlug.get(piece.slug);
-                return product ? [{ productId: product.id, sortOrder: i, xPct: piece.x, yPct: piece.y }] : [];
-              }),
-            },
-          })),
-        },
-      },
-    });
-    await tx.storefrontSection.create({
-      data: { ...section('apparel', 'STRAIGHT_RAIL', 2), items: { create: items(apparel, (p) => railHook(p, p.category.name)) } },
-    });
-    await tx.storefrontSection.create({
-      data: {
-        ...section('carry', 'STRAIGHT_RAIL', 3, {
-          eyebrow: 'Bags',
-          eyebrowMuted: 'Hang on the rail',
-          body: 'Canvas, leather and titanium, made to be carried every day.',
-          ctaHref: '/shop?category=Bags',
-          variant: 'bags',
-          tone: 'mist',
-          itemCount: 9,
-        }),
-        items: { create: items(carry, (p) => railHook(p, p.category.name)) },
-      },
-    });
-    await tx.storefrontSection.create({
-      data: { ...section('orbit', 'ORBIT', 4), items: { create: items(orbit, () => 'NONE') } },
-    });
-    await tx.storefrontSection.create({ data: section('edit', 'PRODUCTS_GRID', 5) });
-  });
+  // Same picks, in the same order, as the old homepage made from GET /api/products.
+  const products = await prisma.product.findMany({ include: { category: true, inventory: true }, orderBy: { featured: 'desc' } });
+  const catalog = products.map((p) => ({
+    id: p.id,
+    slug: p.slug,
+    category: p.category.name,
+    available: p.status === ProductStatus.ACTIVE && (p.inventory?.stockQuantity ?? 0) > 0,
+  }));
+  await prisma.$transaction((tx) => writeDraft(tx, defaultHomepage(catalog, LOOKS, Math.round(BUNDLE_DISCOUNT * 100))));
   return true;
 }
 

@@ -49,7 +49,8 @@ const chromeSchema = z.object({
     linkLabel: z.string().max(60),
     linkHref: href,
   }).strict(),
-  navLinks: z.array(z.object({ label: z.string().trim().min(1).max(40), href }).strict()).max(10),
+  // Header links are router links, so site paths only.
+  navLinks: z.array(z.object({ label: z.string().trim().min(1).max(40), href: href.refine((h) => h.startsWith('/'), 'Header links must be site paths like /shop or /#runway') }).strict()).max(10),
   cursor: z.enum(['ring', 'default']),
 }).strict();
 

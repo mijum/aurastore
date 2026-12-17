@@ -48,6 +48,8 @@ export interface Product {
   isBestSeller?: boolean;
   createdAt?: string;
   updatedAt?: string;
+  /** Transparent showcase views saved in the Media Studio, with their width / height. */
+  views?: Partial<Record<'FRONT' | 'SIDE' | 'BACK', { url: string; aspect: number }>>;
 }
 
 export interface CartItem {

@@ -4,11 +4,8 @@ import { ArrowLeft, ArrowRight, Pause, Play, Plus, X } from 'lucide-react';
 import { Product } from '../../types';
 import { useStore } from '../../context/StoreContext';
 import { formatBDT } from '../../utils/formatters';
+import type { SectionSettings, StorefrontLook } from '../../../shared/storefront';
 import {
-  BUNDLE_COUPON,
-  BUNDLE_DISCOUNT,
-  LOOKS,
-  Look,
   clamp,
   cutoutOf,
   pad2,
@@ -19,20 +16,19 @@ import {
 } from './showcaseUtils';
 
 type Piece = Product & { pin: { x: number; y: number } };
-type ResolvedLook = Look & { products: Piece[] };
+type ResolvedLook = Omit<StorefrontLook, 'pins'> & { products: Piece[] };
 
 /*
  * Timings and layout measured frame by frame from the reference recording (1364 px wide, 30 fps).
  */
-/** A timeline segment fills in 5 s, then the next look slides in. */
-const AUTOPLAY_MS = 5000;
 /** Slide between looks: exponential settle, at rest ~0.45 s after a click. */
 const SLIDE_TAU = 0.12;
-/** Opening a look: the neighbours fade and the model grows 1.38x in ~0.3 s. */
+/** Opening a look: the neighbours fade and the model grows (1.38x by default, zoomScale) in ~0.3 s. */
 const ZOOM_TAU = 0.085;
-const ZOOM_SCALE = 1.38;
-/** The numbered dots come in once the zoom has landed, one after another; on the way out they go first. */
-const PIN_DELAY_MS = 560;
+/**
+ * The numbered dots come in once the zoom has landed (pinDelayMs, 560 ms by default), one after another;
+ * on the way out they go first. A timeline segment fills in autoplayMs (5 s), then the next look slides in.
+ */
 const PIN_STAGGER_MS = 100;
 const PIN_EXIT_MS = 160;
 /** Pixels a press must travel before it is a drag rather than a click. */
@@ -87,19 +83,23 @@ function useViewport() {
  * into the look: the others fade, the model grows and numbered dots mark each piece; a dot opens that
  * product. The sidebar lists the pieces and adds them alone or as a bundle.
  */
-export const TryTheLook: React.FC<{ id?: string }> = ({ id }) => {
-  const { products, addToCart, applyCoupon, appliedCoupon, addToast, setIsCartDrawerOpen } = useStore();
+export const TryTheLook: React.FC<{ id?: string; looks: StorefrontLook[]; settings: SectionSettings }> = ({ id, looks: saved, settings }) => {
+  const { products, addToCart, addToast, setIsCartDrawerOpen, setLookBundle } = useStore();
+  const AUTOPLAY_MS = Number(settings.autoplayMs);
+  const ZOOM_SCALE = Number(settings.zoomScale);
+  const PIN_DELAY_MS = Number(settings.pinDelayMs);
 
+  // Pins point at products by id; pieces no longer on sale drop out, as before. Sold-out pieces stay, marked.
   const looks: ResolvedLook[] = useMemo(
     () =>
-      LOOKS.map((item) => ({
-        ...item,
-        products: item.pieces.flatMap((piece) => {
-          const product = products.find((p) => p.slug === piece.slug);
-          return product ? [{ ...product, pin: { x: piece.x, y: piece.y } }] : [];
+      saved.map(({ pins, ...look }) => ({
+        ...look,
+        products: pins.flatMap((pin) => {
+          const product = products.find((p) => p.id === pin.productId);
+          return product ? [{ ...product, pin: { x: pin.xPct, y: pin.yPct } }] : [];
         }),
       })).filter((item) => item.products.length > 0),
-    [products],
+    [saved, products],
   );
   const count = looks.length;
 
@@ -234,7 +234,8 @@ export const TryTheLook: React.FC<{ id?: string }> = ({ id }) => {
 
   const look = looks[active];
   const total = look.products.reduce((sum, p) => sum + priceOf(p), 0);
-  const bundle = Math.round(total * (1 - BUNDLE_DISCOUNT));
+  const bundle = look.discountType === 'PERCENT' ? Math.round(total * (1 - look.discountValue / 100)) : Math.max(0, total - look.discountValue);
+  const soldOut = look.products.some((p) => p.stock <= 0);
 
   // Geometry. On a desktop the section is one screen tall (below the sticky header) and is laid out from
   // its height as in the reference: feet 118 px above the bottom, head ~148 px below the top, timeline
@@ -300,7 +301,7 @@ export const TryTheLook: React.FC<{ id?: string }> = ({ id }) => {
       if (ad < 0.5 || ad > 2.5) continue;
       const g = ringAt(ad);
       const cx = stage.left + stage.width / 2 + Math.sign(d) * g.x * spread * stageW;
-      const w = figH * g.s * looks[i].aspect;
+      const w = figH * g.s * looks[i].imageAspect;
       const top = stage.top + feetY - figH * g.s;
       if (x >= cx - w / 2 && x <= cx + w / 2 && y >= top && y <= stage.top + feetY) {
         const dist = Math.abs(x - cx);
@@ -394,16 +395,19 @@ export const TryTheLook: React.FC<{ id?: string }> = ({ id }) => {
     }
   };
 
-  const addLook = async () => {
+  const addLook = () => {
     let added = 0;
     for (const product of look.products) if (addToCart(product, 1)) added += 1;
     if (added === 0) return;
-    if (!appliedCoupon) {
-      const result = await applyCoupon(BUNDLE_COUPON);
-      if (!result.success) {
-        addToast(`Look added. The ${BUNDLE_COUPON} bundle code isn't active yet, so items are at regular price.`, 'info', 5000);
-      }
-    }
+    // The bag shows the bundle price; checkout sends the look and the server prices it from the live rules.
+    setLookBundle({
+      lookId: look.id,
+      title: look.title,
+      productIds: look.products.map((p) => p.id),
+      discountType: look.discountType,
+      discountValue: look.discountValue,
+    });
+    if (added < look.products.length) addToast('Some pieces could not be added, so the bundle price does not apply.', 'info', 5000);
     setIsCartDrawerOpen(true);
   };
 
@@ -447,7 +451,7 @@ export const TryTheLook: React.FC<{ id?: string }> = ({ id }) => {
                 const scale = centre ? g.s + (ZOOM_SCALE - g.s) * zoom * clamp(1 - ad * 2, 0, 1) : g.s;
                 const opacity = centre ? g.o : g.o * (1 - zoom);
                 if (opacity < 0.01) return null;
-                const w = figH * item.aspect;
+                const w = figH * item.imageAspect;
                 const x = stageW / 2 + Math.sign(d) * g.x * spread * stageW - w / 2;
                 const blur = centre ? g.blur * (1 - zoom) : g.blur;
                 // Scaled from the feet so it stays on the floor; growth past 1x is lowered as if it were
@@ -469,7 +473,7 @@ export const TryTheLook: React.FC<{ id?: string }> = ({ id }) => {
                     }}
                   >
                     <img
-                      src={item.image}
+                      src={item.imageUrl}
                       alt={centre ? `${item.title}: ${item.products.map((p) => p.name).join(', ')}` : ''}
                       draggable={false}
                       className="pointer-events-none absolute inset-0 h-full w-full select-none"
@@ -484,7 +488,7 @@ export const TryTheLook: React.FC<{ id?: string }> = ({ id }) => {
                         maskImage: 'linear-gradient(to bottom, rgba(0,0,0,0.32), rgba(0,0,0,0) 92%)',
                       }}
                     >
-                      <img src={item.image} alt="" draggable={false} className="block w-full select-none" style={{ height: figH, transform: 'scaleY(-1)' }} />
+                      <img src={item.imageUrl} alt="" draggable={false} className="block w-full select-none" style={{ height: figH, transform: 'scaleY(-1)' }} />
                     </div>
 
                     {centre &&
@@ -499,7 +503,11 @@ export const TryTheLook: React.FC<{ id?: string }> = ({ id }) => {
                               pinsOut ? 'pointer-events-none opacity-0' : 'opacity-100'
                             }`}
                             style={{ left: `${p.pin.x}%`, top: `${p.pin.y}%`, transform: `translate(-50%, -50%) scale(${(1 / scale).toFixed(4)})` }}
-                            onClick={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              // Studio setting: a dot can just point at the piece instead of opening it.
+                              if (settings.clickBehavior === 'none') e.preventDefault();
+                            }}
                             onPointerDown={(e) => e.stopPropagation()}
                             onMouseEnter={() => setHighlight({ n, from: 'pin' })}
                             onMouseLeave={() => setHighlight(null)}
@@ -695,8 +703,12 @@ export const TryTheLook: React.FC<{ id?: string }> = ({ id }) => {
                     aria-label={`${p.name}: open the product`}
                   >
                     <img src={cut ?? sized(p.images[0], 240)} alt="" loading="lazy" className={`h-full w-full ${cut ? 'object-contain p-1.5' : 'object-cover'}`} />
-                    {p.newArrival && (
-                      <span className="absolute left-2 top-1.5 bg-neutral-950 px-[7px] py-[4px] text-[8px] font-bold uppercase leading-none tracking-[0.16em] text-white">New</span>
+                    {p.stock <= 0 ? (
+                      <span className="absolute left-2 top-1.5 bg-neutral-500 px-[7px] py-[4px] text-[8px] font-bold uppercase leading-none tracking-[0.16em] text-white">Sold out</span>
+                    ) : (
+                      p.newArrival && (
+                        <span className="absolute left-2 top-1.5 bg-neutral-950 px-[7px] py-[4px] text-[8px] font-bold uppercase leading-none tracking-[0.16em] text-white">New</span>
+                      )
                     )}
                     <span
                       className={`absolute right-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full text-[10px] font-bold transition-colors duration-200 ${
@@ -716,8 +728,9 @@ export const TryTheLook: React.FC<{ id?: string }> = ({ id }) => {
                   <button
                     type="button"
                     onClick={() => addToCart(p, 1)}
-                    className="absolute bottom-[15px] right-[14px] grid h-8 w-8 place-items-center rounded-full text-neutral-950 transition-colors hover:bg-neutral-950 hover:text-white"
-                    aria-label={`Add ${p.name} to bag`}
+                    disabled={p.stock <= 0}
+                    className="absolute bottom-[15px] right-[14px] grid h-8 w-8 place-items-center rounded-full text-neutral-950 transition-colors hover:bg-neutral-950 hover:text-white disabled:cursor-not-allowed disabled:text-neutral-300 disabled:hover:bg-transparent"
+                    aria-label={p.stock <= 0 ? `${p.name} is sold out` : `Add ${p.name} to bag`}
                   >
                     <Plus className="h-[18px] w-[18px] stroke-[1.25]" />
                   </button>
@@ -732,7 +745,9 @@ export const TryTheLook: React.FC<{ id?: string }> = ({ id }) => {
                 <div>
                   <p className="text-[14px] text-neutral-950">Complete the look</p>
                   <p className="mt-1 text-[11px] text-neutral-500">
-                    Bundle all {look.products.length} and save {Math.round(BUNDLE_DISCOUNT * 100)}%
+                    {soldOut
+                      ? 'One of these pieces is sold out'
+                      : `Bundle all ${look.products.length} and save ${look.discountType === 'PERCENT' ? `${look.discountValue}%` : formatBDT(look.discountValue)}`}
                   </p>
                 </div>
                 <p className="shrink-0 pb-0.5 text-right">
@@ -743,7 +758,7 @@ export const TryTheLook: React.FC<{ id?: string }> = ({ id }) => {
               <button
                 type="button"
                 onClick={addLook}
-                disabled={dragging}
+                disabled={dragging || soldOut}
                 className="group mt-4 flex h-[55px] w-full items-center justify-center gap-3 rounded-md bg-neutral-950 text-[15px] font-medium text-white transition-colors duration-300 hover:bg-neutral-800 disabled:bg-neutral-500"
               >
                 Add full look to bag

@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, X } from 'lucide-react';
 import { Product } from '../../types';
 import { useStore } from '../../context/StoreContext';
 import { formatBDT } from '../../utils/formatters';
 import { CUTOUT_ASPECT } from './cutouts';
-import { clamp, cutoutOf, fitBox, pad2, prefersReducedMotion, priceOf, sized, useElementWidth } from './showcaseUtils';
+import type { SectionSettings, StoreChrome } from '../../../shared/storefront';
+import { clamp, cutoutOf, fitBox, itemTransform, pad2, prefersReducedMotion, priceOf, sized, useElementWidth, type ShelfPiece } from './showcaseUtils';
 
 /*
  * Geometry and timings measured from the reference recording (1364 px wide):
@@ -15,7 +16,6 @@ import { clamp, cutoutOf, fitBox, pad2, prefersReducedMotion, priceOf, sized, us
  * Later ones climb away to the right; only the one just passed stays on the left, a little lower and
  * smaller, so nothing lands on the object in front or on the wheel.
  */
-const STEP_DEG = 21.5;
 const ACTIVE_DEG = -31;
 /** Size by distance from the active slot. */
 const SCALES = [1, 0.63, 0.3, 0.27, 0.22];
@@ -48,7 +48,8 @@ function scaleAt(ad: number) {
   return SCALES[i] + (SCALES[i + 1] - SCALES[i]) * t;
 }
 
-const aspectOf = (product: Product): number => (cutoutOf(product) ? (CUTOUT_ASPECT[product.slug] ?? 1.6) : 1.25);
+const aspectOf = (product: Product): number =>
+  cutoutOf(product) ? (product.views?.FRONT?.aspect ?? CUTOUT_ASPECT[product.slug] ?? 1.6) : 1.25;
 
 /** Long names step down a size so they stay within three lines. */
 const nameSize = (name: string, big: number) => (name.length > 24 ? big * 0.72 : name.length > 15 ? big * 0.86 : big);
@@ -109,9 +110,18 @@ type ModalStage = 'opening' | 'open' | 'closing';
  * never ends. Click an object to open it full screen: it flies into the pop-up, where you can browse,
  * pick a size and add it to the bag.
  */
-export const OrbitShowcase: React.FC<{ id?: string; products: Product[] }> = ({ id, products }) => {
+export const OrbitShowcase: React.FC<{
+  id?: string;
+  pieces: ShelfPiece[];
+  /** Studio settings (SECTION_FIELDS.ORBIT): click behaviour, radius, spacing in degrees (21.5 measured from the reference). */
+  settings: SectionSettings;
+  cursor: StoreChrome['cursor'];
+}> = ({ id, pieces, settings, cursor }) => {
   const { addToCart } = useStore();
-  const items = products.slice(0, 9);
+  const navigate = useNavigate();
+  const shown = pieces.slice(0, 9);
+  const items = shown.map((p) => p.product);
+  const stepDeg = Number(settings.stepDeg);
   const count = items.length;
   const reduced = useMemo(prefersReducedMotion, []);
   const desktop = useDesktop();
@@ -151,6 +161,20 @@ export const OrbitShowcase: React.FC<{ id?: string; products: Product[] }> = ({ 
     setModal({ index, stage: 'opening' });
   }, []);
 
+  // Opening a piece: the pop-up, its product page, or nothing (Studio setting). Refs keep this stable for the loop below.
+  const clickRef = useRef(settings.clickBehavior);
+  clickRef.current = settings.clickBehavior;
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const openPiece = useCallback(
+    (index: number) => {
+      pendingOpen.current = null;
+      if (clickRef.current === 'stage') openModal(index);
+      else if (clickRef.current === 'product_page') navigate(`/product/${itemsRef.current[index].slug}`);
+    },
+    [openModal, navigate],
+  );
+
   // One loop settles the orbit; a clicked object opens once it has arrived.
   useEffect(() => {
     if (!inView) return;
@@ -166,7 +190,7 @@ export const OrbitShowcase: React.FC<{ id?: string; products: Product[] }> = ({ 
           if (Math.abs(goal - s.pos) < 0.0008) s.pos = goal;
           setFrame({ pos: s.pos });
         } else if (pendingOpen.current !== null) {
-          openModal(pendingOpen.current);
+          openPiece(pendingOpen.current);
         }
       }
       raf = requestAnimationFrame(loop);
@@ -176,7 +200,7 @@ export const OrbitShowcase: React.FC<{ id?: string; products: Product[] }> = ({ 
       cancelAnimationFrame(raf);
       sim.current.last = 0;
     };
-  }, [inView, reduced, openModal]);
+  }, [inView, reduced, openPiece]);
 
   // Scrolling over the wheel turns it a step at a time instead of moving the page.
   useEffect(() => {
@@ -232,7 +256,7 @@ export const OrbitShowcase: React.FC<{ id?: string; products: Product[] }> = ({ 
   const g = desktop
     ? {
         H: 560,
-        R: 441,
+        R: Number(settings.orbitRadius),
         cx: W * 0.792,
         cy: 535,
         maxW: 365,
@@ -241,7 +265,7 @@ export const OrbitShowcase: React.FC<{ id?: string; products: Product[] }> = ({ 
         wheelY: 400,
       }
     : (() => {
-        const R = W * 0.95;
+        const R = W * Number(settings.mobileOrbitRadius);
         return { H: 720, R, cx: W / 2 + 0.515 * R, cy: 318 + 0.857 * R, maxW: W * 0.58, maxH: W * 0.42, wheelX: W / 2, wheelY: 520 };
       })();
 
@@ -252,7 +276,7 @@ export const OrbitShowcase: React.FC<{ id?: string; products: Product[] }> = ({ 
     const s = scaleAt(ad);
     // Objects that have passed the front move a little further round, so they clear the one in front.
     const step = d < 0 ? d * (1 + 0.12 * Math.min(1, -d)) : d;
-    const phi = ((ACTIVE_DEG + step * STEP_DEG) * Math.PI) / 180;
+    const phi = ((ACTIVE_DEG + step * stepDeg) * Math.PI) / 180;
     const aspect = aspectOf(item);
     const box = fitBox(aspect, g.maxW, aspect < 1 ? g.maxH * 0.8 : g.maxH);
     // ...and sit a touch smaller, so a wide shoe there stays clear of the wheel.
@@ -323,7 +347,7 @@ export const OrbitShowcase: React.FC<{ id?: string; products: Product[] }> = ({ 
   const onItemClick = (i: number) => {
     if (swallowClick.current) return;
     if (i === active && Math.abs(frame.pos - target) < 0.02) {
-      openModal(i);
+      openPiece(i);
       return;
     }
     goTo(i);
@@ -340,7 +364,7 @@ export const OrbitShowcase: React.FC<{ id?: string; products: Product[] }> = ({ 
       goTo(e.key === 'Home' ? 0 : count - 1);
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      openModal(active);
+      openPiece(active);
     }
   };
 
@@ -383,14 +407,16 @@ export const OrbitShowcase: React.FC<{ id?: string; products: Product[] }> = ({ 
               {product.name}
             </h2>
             <p className="mt-[18px] text-[20px] font-bold text-neutral-950">{formatBDT(priceOf(product))}</p>
-            <button
-              type="button"
-              onClick={() => openModal(active)}
-              className="group mt-[22px] inline-flex items-center gap-3 border-b-[1.5px] border-neutral-950 pb-[5px] text-[13px] font-semibold text-neutral-950"
-            >
-              View details
-              <ArrowRight className="h-4 w-5 stroke-[1.5] transition-transform group-hover:translate-x-1" />
-            </button>
+            {settings.clickBehavior !== 'none' && (
+              <button
+                type="button"
+                onClick={() => openPiece(active)}
+                className="group mt-[22px] inline-flex items-center gap-3 border-b-[1.5px] border-neutral-950 pb-[5px] text-[13px] font-semibold text-neutral-950"
+              >
+                View details
+                <ArrowRight className="h-4 w-5 stroke-[1.5] transition-transform group-hover:translate-x-1" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -418,7 +444,7 @@ export const OrbitShowcase: React.FC<{ id?: string; products: Product[] }> = ({ 
                   top: y - h / 2,
                   width: w,
                   height: h,
-                  transform: `rotate(${rot.toFixed(2)}deg)`,
+                  transform: [`rotate(${rot.toFixed(2)}deg)`, itemTransform(shown[i].item)].filter(Boolean).join(' '),
                   // The object in front is on top; the further round, the further back.
                   zIndex: 100 - Math.round(ad * 10),
                   opacity: flying === i ? 0 : opacity,
@@ -459,7 +485,7 @@ export const OrbitShowcase: React.FC<{ id?: string; products: Product[] }> = ({ 
               onPointerUp={endDrag}
               onPointerCancel={endDrag}
               className="relative touch-none rounded-full border-2 border-[#e3e3e3] bg-white p-[2px] outline-none focus-visible:ring-2 focus-visible:ring-neutral-900/30"
-              style={{ cursor: RING_CURSOR }}
+              style={{ cursor: cursor === 'ring' ? RING_CURSOR : 'ew-resize' }}
             >
               <div
                 className="relative h-[18px] overflow-hidden rounded-full"

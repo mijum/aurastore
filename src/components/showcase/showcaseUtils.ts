@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefCallback } from 'react';
-import { Product, ProductCategory } from '../../types';
+import { Product } from '../../types';
 import { BACK_VIEWS, CUTOUT_ASPECT, CUTOUT_SLUGS, SIDE_VIEWS } from './cutouts';
+import type { StorefrontItem } from '../../../shared/storefront';
 
 /** Price the customer actually pays. */
 export const priceOf = (product: Product): number => product.discountPrice ?? product.price;
@@ -13,9 +14,13 @@ export const priceOf = (product: Product): number => product.discountPrice ?? pr
 export const isCutoutUrl = (url: string): boolean =>
   /\.(png|webp)(\?|#|$)/i.test(url) || /[?&]cutout=1\b/.test(url);
 
-/** Studio cutout for a product: a generated one in /public/showcase, else a cutout among its own images. */
+/**
+ * Studio cutout for a product: its saved front view, else a generated one in /public/showcase, else a cutout
+ * among its own images.
+ */
 export const cutoutOf = (product: Product): string | undefined =>
-  CUTOUT_SLUGS.has(product.slug) ? `/showcase/${product.slug}.webp` : product.images.find(isCutoutUrl);
+  product.views?.FRONT?.url ??
+  (CUTOUT_SLUGS.has(product.slug) ? `/showcase/${product.slug}.webp` : product.images.find(isCutoutUrl));
 
 /** The photos a rail or the product stage can show for one product. */
 export interface ProductViews {
@@ -32,21 +37,34 @@ export interface ProductViews {
 }
 
 export const viewsOf = (product: Product, fallbackAspect = 0.78): ProductViews => {
-  const generated = CUTOUT_SLUGS.has(product.slug);
-  const own = generated ? undefined : product.images.find(isCutoutUrl);
-  const front = generated ? `/showcase/${product.slug}.webp` : own ?? sized(product.images[0], 700);
-  const aspect = CUTOUT_ASPECT[product.slug] ?? fallbackAspect;
-  const side = SIDE_VIEWS.has(product.slug) ? `/showcase/side/${product.slug}.webp` : undefined;
-  const back = BACK_VIEWS.has(product.slug) ? `/showcase/back/${product.slug}.webp` : undefined;
+  // Views saved in the Media Studio come first; the bundled showcase images are the fallback.
+  const saved = product.views ?? {};
+  const cutout = cutoutOf(product);
+  const front = cutout ?? sized(product.images[0], 700);
+  const aspect = saved.FRONT?.aspect ?? CUTOUT_ASPECT[product.slug] ?? fallbackAspect;
+  const side = saved.SIDE?.url ?? (SIDE_VIEWS.has(product.slug) ? `/showcase/side/${product.slug}.webp` : undefined);
+  const back = saved.BACK?.url ?? (BACK_VIEWS.has(product.slug) ? `/showcase/back/${product.slug}.webp` : undefined);
   return {
     front,
     side,
     back,
     aspect,
-    sideAspect: CUTOUT_ASPECT[`${product.slug}:side`] ?? aspect,
-    cutout: generated || Boolean(own),
+    sideAspect: saved.SIDE?.aspect ?? CUTOUT_ASPECT[`${product.slug}:side`] ?? aspect,
+    cutout: Boolean(cutout),
   };
 };
+
+/** One product on a rail or in the orbit, with its calibration from the Storefront Studio. */
+export interface ShelfPiece {
+  product: Product;
+  item: StorefrontItem;
+}
+
+/** The Studio's per-item nudge (offset, rotation, scale) as a CSS transform; none when nothing was changed. */
+export const itemTransform = ({ scale, offsetX, offsetY, rotationDeg }: StorefrontItem): string | undefined =>
+  scale === 1 && offsetX === 0 && offsetY === 0 && rotationDeg === 0
+    ? undefined
+    : `translate(${offsetX}px, ${offsetY}px) rotate(${rotationDeg}deg) scale(${scale})`;
 
 /** Fit an image of the given aspect inside a box, returning its rendered size. */
 export const fitBox = (aspect: number, maxW: number, maxH: number): { w: number; h: number } => {
@@ -63,9 +81,6 @@ export const sized = (url: string | undefined, width: number): string => {
   if (!url.includes('images.unsplash.com')) return url;
   return /[?&]w=\d+/.test(url) ? url.replace(/([?&])w=\d+/, `$1w=${width}`) : `${url}${url.includes('?') ? '&' : '?'}w=${width}`;
 };
-
-export const byCategories = (products: Product[], categories: ProductCategory[]): Product[] =>
-  categories.flatMap((category) => products.filter((p) => p.category === category && p.stock > 0));
 
 /** Repeat a list until it has `count` entries (rails look best full). */
 export const fillTo = <T,>(list: T[], count: number): T[] => {
@@ -204,4 +219,3 @@ export const LOOKS: Look[] = [
 ];
 
 export const BUNDLE_DISCOUNT = 0.1;
-export const BUNDLE_COUPON = 'LOOK10';
