@@ -17,6 +17,7 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
     "cms:backfill": "tsx scripts/backfill-storefront-cms.ts",
+    "release": "prisma migrate deploy && tsx scripts/seed-if-empty.ts && tsx scripts/backfill-storefront-cms.ts",
     "db:studio": "prisma studio",
     "db:local:start": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/local-postgres.ps1 start",
     "db:local:stop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/local-postgres.ps1 stop",

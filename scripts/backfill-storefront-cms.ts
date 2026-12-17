@@ -1,7 +1,8 @@
 /*
  * Moves the hard-coded homepage into the Storefront CMS, so the store looks the same right after upgrading.
  * Safe to run again:
- *   - product views (public/showcase/*.webp) are upserted per product and view;
+ *   - product views (public/showcase/*.webp) are added only where a product has no photo for that view yet,
+ *     so photos uploaded in the Studio are never replaced;
  *   - sections, items and looks are only created when there are no sections yet, so edits made in the
  *     Studio are never overwritten;
  *   - the draft is published only when nothing is live yet.
@@ -48,14 +49,11 @@ async function backfillAssets(products: Product[]) {
       const rel = pattern.replace('%s', product.slug);
       const file = path.join(publicDir, rel);
       if (!fs.existsSync(file)) continue;
+      const existing = await prisma.productAsset.findUnique({ where: { productId_role: { productId: product.id, role } } });
+      if (existing) continue;
       const size = webpSize(file);
       if (!size) throw new Error(`Could not read the size of ${rel}`);
-      const data = { url: `/${rel}`, ...size };
-      await prisma.productAsset.upsert({
-        where: { productId_role: { productId: product.id, role } },
-        update: data,
-        create: { productId: product.id, role, ...data },
-      });
+      await prisma.productAsset.create({ data: { productId: product.id, role, url: `/${rel}`, ...size } });
       count += 1;
     }
   }
@@ -82,7 +80,7 @@ async function main() {
   const createdSections = await backfillSections();
   const published = (await liveSnapshot(prisma)) ? null : await publishDraft(prisma, null);
   console.log(
-    `[cms:backfill] product views upserted: ${assets}; sections ${createdSections ? 'created' : 'already present, left as they are'}; ` +
+    `[cms:backfill] product views added: ${assets}; sections ${createdSections ? 'created' : 'already present, left as they are'}; ` +
       (published ? `published snapshot ${published.id}` : 'a live version already exists, nothing published'),
   );
 }
