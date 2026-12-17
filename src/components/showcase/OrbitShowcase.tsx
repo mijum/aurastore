@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, X } from 'lucide-react';
 import { Product } from '../../types';
-import { useStore } from '../../context/StoreContext';
+import { useCartAnimation } from '../../context/CartAnimationContext';
 import { formatBDT } from '../../utils/formatters';
 import { CUTOUT_ASPECT } from './cutouts';
+import { BagCount } from './BagCount';
 import type { SectionSettings, StoreChrome } from '../../../shared/storefront';
 import { clamp, cutoutOf, fitBox, itemTransform, pad2, prefersReducedMotion, priceOf, sized, useElementWidth, type ShelfPiece } from './showcaseUtils';
 
@@ -117,7 +118,6 @@ export const OrbitShowcase: React.FC<{
   settings: SectionSettings;
   cursor: StoreChrome['cursor'];
 }> = ({ id, pieces, settings, cursor }) => {
-  const { addToCart } = useStore();
   const navigate = useNavigate();
   const shown = pieces.slice(0, 9);
   const items = shown.map((p) => p.product);
@@ -556,7 +556,6 @@ export const OrbitShowcase: React.FC<{
             reduced={reduced}
             selectedSize={selectedSize}
             onSize={(pid, s) => setSelectedSize((prev) => ({ ...prev, [pid]: s }))}
-            onAdd={(p, s) => addToCart(p, 1, s)}
             onBrowse={snapTo}
             sourceBox={boxOf}
             onOpened={() => {
@@ -589,13 +588,12 @@ const OrbitModal: React.FC<{
   reduced: boolean;
   selectedSize: Record<string, string>;
   onSize: (productId: string, size: string) => void;
-  onAdd: (product: Product, size?: string) => void;
   onBrowse: (index: number) => void;
   sourceBox: (index: number) => Box | null;
   onOpened: () => void;
   onClosing: (index: number) => void;
   onClosed: () => void;
-}> = ({ items, index, stage, reduced, selectedSize, onSize, onAdd, onBrowse, sourceBox, onOpened, onClosing, onClosed }) => {
+}> = ({ items, index, stage, reduced, selectedSize, onSize, onBrowse, sourceBox, onOpened, onClosing, onClosed }) => {
   const count = items.length;
   const [shown, setShown] = useState(index);
   const [view, setView] = useState(0);
@@ -625,6 +623,22 @@ const OrbitModal: React.FC<{
   const sizes = product.sizes ?? [];
   const size = selectedSize[product.id] ?? '';
   const needsSize = sizes.length > 0 && !size;
+  const { animateAddToCart } = useCartAnimation();
+  const [addedId, setAddedId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const added = addedId === product.id;
+
+  // Like the product cards: the picture flies into the bag, then the button turns green with a check.
+  const add = async () => {
+    if (adding) return;
+    setAdding(true);
+    const ok = await animateAddToCart({ product, sourceElement: imgRef.current, selectedSize: size || undefined, imageUrl: current });
+    setAdding(false);
+    if (ok) {
+      setAddedId(product.id);
+      window.setTimeout(() => setAddedId((id) => (id === product.id ? null : id)), 1500);
+    }
+  };
 
   // Lock the page behind, remember focus, and fly the object in.
   useLayoutEffect(() => {
@@ -735,16 +749,19 @@ const OrbitModal: React.FC<{
       className="fixed inset-0 z-[80] overflow-y-auto bg-white"
       style={{ opacity: visible ? 1 : 0, transition: `opacity ${stage === 'closing' ? CLOSE_MS : 400}ms ease` }}
     >
-      <button
-        ref={closeRef}
-        type="button"
-        onClick={close}
-        className="group fixed right-5 top-5 z-10 flex items-center gap-3 text-[13px] text-neutral-950 sm:right-[27px] sm:top-[24px]"
-        aria-label="Close"
-      >
-        Close
-        <X className="h-[22px] w-[22px] stroke-[1.5] transition-transform duration-300 group-hover:rotate-90" />
-      </button>
+      <div className="fixed right-5 top-5 z-10 flex items-center gap-4 sm:right-[27px] sm:top-[18px]">
+        <BagCount />
+        <button
+          ref={closeRef}
+          type="button"
+          onClick={close}
+          className="group flex items-center gap-3 text-[13px] text-neutral-950"
+          aria-label="Close"
+        >
+          Close
+          <X className="h-[22px] w-[22px] stroke-[1.5] transition-transform duration-300 group-hover:rotate-90" />
+        </button>
+      </div>
 
       <div className="mx-auto flex min-h-full max-w-[1400px] items-center px-5 pb-12 pt-20 sm:pl-[55px] sm:pr-[84px] lg:py-12">
         <div className="grid w-full gap-10 lg:grid-cols-[minmax(0,1fr)_480px] lg:gap-[55px] lg:pt-6">
@@ -860,11 +877,23 @@ const OrbitModal: React.FC<{
             )}
             <button
               type="button"
-              disabled={needsSize || product.stock <= 0}
-              onClick={() => onAdd(product, size || undefined)}
-              className="mt-5 h-14 w-full rounded-full bg-neutral-950 text-[15px] font-semibold text-white transition-colors duration-300 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:bg-[#9b9b9b]"
+              disabled={needsSize || product.stock <= 0 || adding}
+              onClick={add}
+              className={`mt-5 flex h-14 w-full items-center justify-center gap-2 rounded-full text-[15px] font-semibold text-white transition-colors duration-300 disabled:cursor-not-allowed ${
+                added ? 'bg-emerald-600' : 'bg-neutral-950 hover:bg-neutral-800 disabled:bg-[#9b9b9b]'
+              }`}
             >
-              {product.stock <= 0 ? 'Sold out' : needsSize ? 'Select a size' : 'Add to bag'}
+              {product.stock <= 0 ? (
+                'Sold out'
+              ) : needsSize ? (
+                'Select a size'
+              ) : added ? (
+                <>
+                  <Check className="h-[18px] w-[18px]" aria-hidden="true" /> Added to bag
+                </>
+              ) : (
+                'Add to bag'
+              )}
             </button>
             <Link
               to={`/product/${product.slug}`}

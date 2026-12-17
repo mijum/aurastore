@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Pause, Play, Plus, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Pause, Play, Plus, X } from 'lucide-react';
 import { Product } from '../../types';
 import { useStore } from '../../context/StoreContext';
+import { useCartAnimation } from '../../context/CartAnimationContext';
 import { formatBDT } from '../../utils/formatters';
 import type { SectionSettings, StorefrontLook } from '../../../shared/storefront';
 import {
@@ -84,7 +85,12 @@ function useViewport() {
  * product. The sidebar lists the pieces and adds them alone or as a bundle.
  */
 export const TryTheLook: React.FC<{ id?: string; looks: StorefrontLook[]; settings: SectionSettings }> = ({ id, looks: saved, settings }) => {
-  const { products, addToCart, addToast, setIsCartDrawerOpen, setLookBundle } = useStore();
+  const { products, addToast, setIsCartDrawerOpen, setLookBundle } = useStore();
+  const { animateAddToCart } = useCartAnimation();
+  /** Pieces just added (they show a green check for a moment), and whether the whole look is on its way to the bag. */
+  const [addedPieces, setAddedPieces] = useState<Set<string>>(() => new Set());
+  const [lookAdding, setLookAdding] = useState(false);
+  const [lookAdded, setLookAdded] = useState(false);
   const AUTOPLAY_MS = Number(settings.autoplayMs);
   const ZOOM_SCALE = Number(settings.zoomScale);
   const PIN_DELAY_MS = Number(settings.pinDelayMs);
@@ -395,10 +401,41 @@ export const TryTheLook: React.FC<{ id?: string; looks: StorefrontLook[]; settin
     }
   };
 
-  const addLook = () => {
-    let added = 0;
-    for (const product of look.products) if (addToCart(product, 1)) added += 1;
+  /** Like the product cards: the piece flies from its picture in the list into the bag, then shows a green check. */
+  const flyPiece = (product: Product, n: number) =>
+    animateAddToCart({
+      product,
+      sourceElement: cardEls.current[n]?.querySelector('img') ?? null,
+      imageUrl: cutoutOf(product) ?? product.images[0],
+    });
+
+  const flashAdded = (key: string) => {
+    setAddedPieces((s) => new Set(s).add(key));
+    window.setTimeout(() => setAddedPieces((s) => {
+      const next = new Set(s);
+      next.delete(key);
+      return next;
+    }), 1500);
+  };
+
+  const addPiece = async (product: Product, n: number) => {
+    if (await flyPiece(product, n)) flashAdded(`${look.id}-${n}`);
+  };
+
+  const addLook = async () => {
+    if (lookAdding) return;
+    setLookAdding(true);
+    // The pieces leave one after another, a beat apart, and the bag opens once they have all landed.
+    const results = await Promise.all(
+      look.products.map((product, n) => new Promise<boolean>((resolve) => {
+        window.setTimeout(() => flyPiece(product, n).then(resolve), n * 140);
+      })),
+    );
+    setLookAdding(false);
+    const added = results.filter(Boolean).length;
     if (added === 0) return;
+    setLookAdded(true);
+    window.setTimeout(() => setLookAdded(false), 1500);
     // The bag shows the bundle price; checkout sends the look and the server prices it from the live rules.
     setLookBundle({
       lookId: look.id,
@@ -729,12 +766,18 @@ export const TryTheLook: React.FC<{ id?: string; looks: StorefrontLook[]; settin
                   </div>
                   <button
                     type="button"
-                    onClick={() => addToCart(p, 1)}
+                    onClick={() => addPiece(p, n)}
                     disabled={p.stock <= 0}
-                    className="absolute bottom-[15px] right-[14px] grid h-8 w-8 place-items-center rounded-full text-neutral-950 transition-colors hover:bg-neutral-950 hover:text-white disabled:cursor-not-allowed disabled:text-neutral-300 disabled:hover:bg-transparent"
+                    className={`absolute bottom-[15px] right-[14px] grid h-8 w-8 place-items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:text-neutral-300 disabled:hover:bg-transparent ${
+                      addedPieces.has(`${look.id}-${n}`) ? 'bg-emerald-600 text-white' : 'text-neutral-950 hover:bg-neutral-950 hover:text-white'
+                    }`}
                     aria-label={p.stock <= 0 ? `${p.name} is sold out` : `Add ${p.name} to bag`}
                   >
-                    <Plus className="h-[18px] w-[18px] stroke-[1.25]" />
+                    {addedPieces.has(`${look.id}-${n}`) ? (
+                      <Check className="h-[16px] w-[16px]" aria-hidden="true" />
+                    ) : (
+                      <Plus className="h-[18px] w-[18px] stroke-[1.25]" />
+                    )}
                   </button>
                 </li>
               );
@@ -760,11 +803,21 @@ export const TryTheLook: React.FC<{ id?: string; looks: StorefrontLook[]; settin
               <button
                 type="button"
                 onClick={addLook}
-                disabled={dragging || soldOut}
-                className="group mt-4 flex h-[55px] w-full items-center justify-center gap-3 rounded-md bg-neutral-950 text-[15px] font-medium text-white transition-colors duration-300 hover:bg-neutral-800 disabled:bg-neutral-500"
+                disabled={dragging || soldOut || lookAdding}
+                className={`group mt-4 flex h-[55px] w-full items-center justify-center gap-3 rounded-md text-[15px] font-medium text-white transition-colors duration-300 ${
+                  lookAdded ? 'bg-emerald-600' : 'bg-neutral-950 hover:bg-neutral-800 disabled:bg-neutral-500'
+                }`}
               >
-                Add full look to bag
-                <ArrowRight className="h-5 w-6 stroke-[1.25] transition-transform group-hover:translate-x-1" />
+                {lookAdded ? (
+                  <>
+                    <Check className="h-5 w-5" aria-hidden="true" /> Look added to bag
+                  </>
+                ) : (
+                  <>
+                    Add full look to bag
+                    <ArrowRight className="h-5 w-6 stroke-[1.25] transition-transform group-hover:translate-x-1" />
+                  </>
+                )}
               </button>
             </div>
           )}

@@ -6,8 +6,16 @@ const isVisible = (element: HTMLElement) => {
   return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
 };
 
+/** The bag the shopper can see: a full-screen view may cover the navbar's bag with one of its own. */
+const isOnTop = (element: HTMLElement) => {
+  const rect = element.getBoundingClientRect();
+  const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+  return hit !== null && element.contains(hit);
+};
+
 const getCartTarget = (): HTMLElement | null => {
-  return Array.from(document.querySelectorAll<HTMLElement>(CART_TARGET_SELECTOR)).find(isVisible) || null;
+  const visible = Array.from(document.querySelectorAll<HTMLElement>(CART_TARGET_SELECTOR)).filter(isVisible);
+  return visible.find(isOnTop) || visible[visible.length - 1] || null;
 };
 
 const cubicPoint = (

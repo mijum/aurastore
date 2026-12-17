@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import { Product } from '../../types';
-import { useStore } from '../../context/StoreContext';
+import { useCartAnimation } from '../../context/CartAnimationContext';
 import { formatBDT } from '../../utils/formatters';
 import { FaceImage, WoodenHanger } from './RailParts';
+import { BagCount } from './BagCount';
 import type { Spring } from './springs';
 import { clamp, hangsOnBar, pad2, prefersReducedMotion, priceOf, viewsOf } from './showcaseUtils';
 
@@ -62,7 +63,7 @@ interface ProductStageProps {
  * by dragging (it settles on the nearest face when let go) or flipped with the Front / Back tabs.
  */
 export const ProductStage: React.FC<ProductStageProps> = ({ product, index, total, getOrigin, onClosed, tone = 'white' }) => {
-  const { addToCart } = useStore();
+  const { animateAddToCart } = useCartAnimation();
   const titleId = useId();
   const views = viewsOf(product);
   const garment = product.category === 'Clothing';
@@ -72,6 +73,7 @@ export const ProductStage: React.FC<ProductStageProps> = ({ product, index, tota
   const [face, setFace] = useState<Face>('front');
   const [size, setSize] = useState<string | undefined>(sizes[0]);
   const [added, setAdded] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [hint, setHint] = useState(true);
 
@@ -311,10 +313,20 @@ export const ProductStage: React.FC<ProductStageProps> = ({ product, index, tota
     settleTo(Math.round((spin.current.x + velocity * 0.16) / 180) * 180);
   };
 
-  const add = () => {
-    if (addToCart(product, 1, size)) {
+  // Like the product cards: the piece flies into the bag, then the button turns green with a check.
+  const add = async () => {
+    if (adding) return;
+    setAdding(true);
+    const ok = await animateAddToCart({
+      product,
+      sourceElement: spinRef.current,
+      selectedSize: size,
+      imageUrl: face === 'back' && views.back ? views.back : views.front,
+    });
+    setAdding(false);
+    if (ok) {
       setAdded(true);
-      window.setTimeout(() => setAdded(false), 1800);
+      window.setTimeout(() => setAdded(false), 1500);
     }
   };
 
@@ -469,10 +481,20 @@ export const ProductStage: React.FC<ProductStageProps> = ({ product, index, tota
           <button
             type="button"
             onClick={add}
-            disabled={soldOut}
-            className="mt-6 h-12 w-full rounded-full bg-neutral-900 text-sm font-semibold text-white transition-colors hover:bg-neutral-700 disabled:cursor-not-allowed disabled:bg-neutral-300"
+            disabled={soldOut || adding}
+            className={`mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-full text-sm font-semibold text-white transition-colors disabled:cursor-not-allowed ${
+              soldOut ? 'bg-neutral-300' : added ? 'bg-emerald-600' : 'bg-neutral-900 hover:bg-neutral-700'
+            }`}
           >
-            {soldOut ? 'Sold out' : added ? 'Added to cart' : 'Add to cart'}
+            {soldOut ? (
+              'Sold out'
+            ) : added ? (
+              <>
+                <Check className="h-4 w-4" aria-hidden="true" /> Added to cart
+              </>
+            ) : (
+              'Add to cart'
+            )}
           </button>
 
           <div className="mt-7 flex items-center justify-between gap-4 border-t border-neutral-900/10 pt-4 text-sm">
@@ -484,15 +506,18 @@ export const ProductStage: React.FC<ProductStageProps> = ({ product, index, tota
         </div>
       </div>
 
-      <button
-        ref={closeRef}
-        type="button"
-        onClick={close}
-        className="absolute right-5 top-5 flex items-center gap-2 rounded-full px-3 py-2 text-sm text-neutral-700 transition-colors hover:bg-black/5 hover:text-neutral-900 sm:right-8 sm:top-7"
-      >
-        Close
-        <X className="h-4 w-4" aria-hidden="true" />
-      </button>
+      <div className="absolute right-5 top-5 flex items-center gap-1 sm:right-8 sm:top-7">
+        <BagCount />
+        <button
+          ref={closeRef}
+          type="button"
+          onClick={close}
+          className="flex items-center gap-2 rounded-full px-3 py-2 text-sm text-neutral-700 transition-colors hover:bg-black/5 hover:text-neutral-900"
+        >
+          Close
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
     </div>,
     document.body,
   );
