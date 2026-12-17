@@ -116,3 +116,38 @@ export type Coupon = Prisma.CouponModel
  * 
  */
 export type ShippingSettings = Prisma.ShippingSettingsModel
+/**
+ * Model ProductAsset
+ * Transparent product views for the showcase. Saved live, like any other product edit.
+ */
+export type ProductAsset = Prisma.ProductAssetModel
+/**
+ * Model StorefrontSettings
+ * Draft of the announcement bar, nav links and showcase cursor. One row, id "default".
+ */
+export type StorefrontSettings = Prisma.StorefrontSettingsModel
+/**
+ * Model StorefrontSection
+ * 
+ */
+export type StorefrontSection = Prisma.StorefrontSectionModel
+/**
+ * Model SectionItem
+ * 
+ */
+export type SectionItem = Prisma.SectionItemModel
+/**
+ * Model EditorialLook
+ * 
+ */
+export type EditorialLook = Prisma.EditorialLookModel
+/**
+ * Model LookPin
+ * 
+ */
+export type LookPin = Prisma.LookPinModel
+/**
+ * Model StorefrontSnapshot
+ * A published version of the storefront. The live one has isLive = true; the last 10 are kept.
+ */
+export type StorefrontSnapshot = Prisma.StorefrontSnapshotModel

@@ -64,6 +64,7 @@ model AdminUser {
   role         AdminRole      @default(ADMIN)
   active       Boolean        @default(true)
   sessions     AdminSession[]
+  snapshots    StorefrontSnapshot[]
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
 
@@ -129,6 +130,9 @@ model Product {
   orderItems         OrderItem[]
   inventoryHistory  InventoryAdjustment[]
   reviews            ProductReview[]
+  assets             ProductAsset[]
+  sectionItems       SectionItem[]
+  lookPins           LookPin[]
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
 
@@ -343,4 +347,137 @@ model ShippingSettings {
   freeDeliveryRequirement String   @default("EITHER")
   taxRate                 Decimal  @default(0.05) @db.Decimal(5, 4)
   updatedAt               DateTime @updatedAt
+}
+
+// Storefront CMS. Admins edit these tables (the draft); publishing copies the whole tree into a
+// StorefrontSnapshot marked live, and shoppers only read the live snapshot.
+
+enum ViewRole {
+  FRONT
+  SIDE
+  BACK
+}
+
+enum StorefrontSectionType {
+  CURVED_HERO_RAIL
+  RUNWAY_LOOKS
+  STRAIGHT_RAIL
+  ORBIT
+  PRODUCTS_GRID
+}
+
+enum HookType {
+  HANGER
+  CLIP
+  RING
+  NONE
+}
+
+enum BundleDiscountType {
+  PERCENT
+  FIXED
+}
+
+/// Transparent product views for the showcase. Saved live, like any other product edit.
+model ProductAsset {
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  role      ViewRole
+  url       String
+  width     Int
+  height    Int
+  createdAt DateTime @default(now())
+
+  @@unique([productId, role])
+}
+
+/// Draft of the announcement bar, nav links and showcase cursor. One row, id "default".
+model StorefrontSettings {
+  id        String   @id @default("default")
+  draft     Json
+  updatedAt DateTime @updatedAt
+}
+
+model StorefrontSection {
+  id        String                @id @default(cuid())
+  /// Anchor id on the page, e.g. "runway" for /#runway.
+  slug      String                @unique
+  type      StorefrontSectionType
+  sortOrder Int                   @default(0)
+  isActive  Boolean               @default(true)
+  startsAt  DateTime?
+  endsAt    DateTime?
+  settings  Json
+  items     SectionItem[]
+  looks     EditorialLook[]
+  updatedAt DateTime              @updatedAt
+
+  @@index([sortOrder])
+}
+
+model SectionItem {
+  id            String            @id @default(cuid())
+  sectionId     String
+  section       StorefrontSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  productId     String
+  product       Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sortOrder     Int               @default(0)
+  scale         Float             @default(1)
+  offsetX       Int               @default(0)
+  offsetY       Int               @default(0)
+  rotationDeg   Float             @default(0)
+  hookType      HookType          @default(HANGER)
+  /// Null keeps the rail's own per-slot tilt.
+  tagAngleDeg   Float?
+  showPriceTag  Boolean           @default(true)
+  restViewRole  ViewRole          @default(SIDE)
+  hoverViewRole ViewRole          @default(FRONT)
+
+  @@index([sectionId, sortOrder])
+  @@index([productId])
+}
+
+model EditorialLook {
+  id            String             @id @default(cuid())
+  sectionId     String
+  section       StorefrontSection  @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  title         String
+  imageUrl      String
+  /// Width / height of the model image, so the runway can lay it out before it loads.
+  imageAspect   Float
+  sortOrder     Int                @default(0)
+  isActive      Boolean            @default(true)
+  discountType  BundleDiscountType @default(PERCENT)
+  discountValue Float              @default(10)
+  pins          LookPin[]
+
+  @@index([sectionId, sortOrder])
+}
+
+model LookPin {
+  id        String        @id @default(cuid())
+  lookId    String
+  look      EditorialLook @relation(fields: [lookId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sortOrder Int           @default(0)
+  xPct      Float
+  yPct      Float
+
+  @@index([lookId])
+  @@index([productId])
+}
+
+/// A published version of the storefront. The live one has isLive = true; the last 10 are kept.
+model StorefrontSnapshot {
+  id          String     @id @default(cuid())
+  payload     Json
+  isLive      Boolean    @default(false)
+  createdById String?
+  createdBy   AdminUser? @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime   @default(now())
+
+  @@index([isLive])
+  @@index([createdAt])
 }

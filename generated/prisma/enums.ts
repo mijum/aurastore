@@ -71,3 +71,41 @@ export const InventoryAdjustmentType = {
 } as const
 
 export type InventoryAdjustmentType = (typeof InventoryAdjustmentType)[keyof typeof InventoryAdjustmentType]
+
+
+export const ViewRole = {
+  FRONT: 'FRONT',
+  SIDE: 'SIDE',
+  BACK: 'BACK'
+} as const
+
+export type ViewRole = (typeof ViewRole)[keyof typeof ViewRole]
+
+
+export const StorefrontSectionType = {
+  CURVED_HERO_RAIL: 'CURVED_HERO_RAIL',
+  RUNWAY_LOOKS: 'RUNWAY_LOOKS',
+  STRAIGHT_RAIL: 'STRAIGHT_RAIL',
+  ORBIT: 'ORBIT',
+  PRODUCTS_GRID: 'PRODUCTS_GRID'
+} as const
+
+export type StorefrontSectionType = (typeof StorefrontSectionType)[keyof typeof StorefrontSectionType]
+
+
+export const HookType = {
+  HANGER: 'HANGER',
+  CLIP: 'CLIP',
+  RING: 'RING',
+  NONE: 'NONE'
+} as const
+
+export type HookType = (typeof HookType)[keyof typeof HookType]
+
+
+export const BundleDiscountType = {
+  PERCENT: 'PERCENT',
+  FIXED: 'FIXED'
+} as const
+
+export type BundleDiscountType = (typeof BundleDiscountType)[keyof typeof BundleDiscountType]
