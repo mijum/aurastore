@@ -6,6 +6,10 @@ import { fail, ok, publicProductDto, productInclude } from '../utils.js';
 import { orderInputSchema, paginationSchema } from '../validation.js';
 import { calculateShipping, shippingSettingsDto } from '../shipping.js';
 import { optionalCustomer, requireCustomer } from '../middleware/auth.js';
+import { accountOrdersWhere, isAccountOrder } from '../orderAccess.js';
+import { liveSnapshot, publicView } from '../storefront.js';
+import { lookBundleDiscount } from '../../../shared/lookBundle.js';
+import type { StorefrontPayload } from '../../../shared/storefront.js';
 
 export const publicRouter = Router();
 
@@ -157,16 +161,10 @@ const formatOrderResponse = (order: any, userId?: string) => {
 
 // POST /api/orders/history - Secure against IDOR
 publicRouter.post('/orders/history', optionalCustomer, async (req, res) => {
-  // If authenticated as customer, only return their own orders
+  // If authenticated as customer, only return orders placed from their account
   if (req.customer) {
     const orders = await prisma.order.findMany({
-      where: {
-        OR: [
-          { customerId: req.customer.sub },
-          { customerEmail: { equals: req.customer.email, mode: 'insensitive' } },
-          { accountEmail: { equals: req.customer.email, mode: 'insensitive' } },
-        ],
-      },
+      where: accountOrdersWhere(req.customer),
       include: { items: true },
       orderBy: { createdAt: 'desc' },
     });
@@ -212,12 +210,7 @@ publicRouter.get('/orders/:id', optionalCustomer, async (req, res) => {
   if (!order) return fail(res, 'Order not found', 404);
 
   if (req.customer) {
-    const isOwner =
-      order.customerId === req.customer.sub ||
-      order.customerEmail.toLowerCase() === req.customer.email.toLowerCase() ||
-      order.accountEmail?.toLowerCase() === req.customer.email.toLowerCase();
-
-    if (!isOwner) {
+    if (!isAccountOrder(order, req.customer)) {
       return fail(res, 'Access denied: You do not have permission to view this order', 403);
     }
   } else {
@@ -273,6 +266,29 @@ publicRouter.post('/orders', optionalCustomer, async (req, res) => {
         return total + Number(product.price) * item.quantity;
       }, 0);
 
+      // Try the Look bundle: priced here from the live look and live product prices, never from the client.
+      let bundle = { sets: 0, base: 0, discount: 0 };
+      if (input.lookId) {
+        const live = await liveSnapshot(tx);
+        const look = live
+          ? publicView(live.payload as unknown as StorefrontPayload)
+              .sections.filter((s) => s.type === 'RUNWAY_LOOKS')
+              .flatMap((s) => s.looks)
+              .find((l) => l.id === input.lookId)
+          : undefined;
+        if (!look) throw new Error('This look\'s bundle offer has ended. Your bag is still there; place the order again to pay the regular price.');
+        bundle = lookBundleDiscount(
+          { productIds: look.pins.map((p) => p.productId), discountType: look.discountType, discountValue: look.discountValue },
+          input.items.map((item) => ({
+            productId: item.productId,
+            quantity: item.quantity,
+            unitPrice: Number(products.find((candidate) => candidate.id === item.productId)!.price),
+          })),
+        );
+      }
+
+      // A coupon applies to the rest of the order: everything except the bundled pieces.
+      const couponBase = subtotal - bundle.base;
       let discount = 0;
       let coupon = null;
       if (input.couponCode) {
@@ -288,10 +304,11 @@ publicRouter.post('/orders', optionalCustomer, async (req, res) => {
         ) {
           throw new Error('Coupon is no longer valid or usage limit reached');
         }
-        discount = coupon.type === CouponType.PERCENTAGE ? (subtotal * Number(coupon.value)) / 100 : Number(coupon.value);
+        discount = coupon.type === CouponType.PERCENTAGE ? (couponBase * Number(coupon.value)) / 100 : Number(coupon.value);
         if (coupon.maximumDiscount != null) discount = Math.min(discount, Number(coupon.maximumDiscount));
-        discount = Math.min(subtotal, Math.round(discount));
+        discount = Math.min(couponBase, Math.round(discount));
       }
+      discount += bundle.discount;
 
       const settings = await tx.shippingSettings.upsert({ where: { id: 'default' }, update: {}, create: { id: 'default' } });
       const itemCount = input.items.reduce((sum, item) => sum + item.quantity, 0);
@@ -299,11 +316,14 @@ publicRouter.post('/orders', optionalCustomer, async (req, res) => {
       const tax = Math.round(Math.max(0, subtotal - discount) * Number(settings.taxRate));
       const total = subtotal - discount + shipping + tax;
 
-      // Associate customer account
-      const customer = await tx.customer.upsert({
-        where: { email: input.customer.email.toLowerCase() },
+      // Associate the customer record for this email. A registered account's details are never
+      // overwritten from checkout: anyone can type any email at checkout.
+      const email = input.customer.email.toLowerCase();
+      const registered = await tx.customer.findFirst({ where: { email, passwordHash: { not: null } } });
+      const customer = registered ?? await tx.customer.upsert({
+        where: { email },
         update: { name: input.customer.fullName, phone: input.customer.phone },
-        create: { name: input.customer.fullName, email: input.customer.email.toLowerCase(), phone: input.customer.phone, active: true },
+        create: { name: input.customer.fullName, email, phone: input.customer.phone, active: true },
       });
 
       const orderNumber = `AURA-${new Date().getFullYear()}-${String(Date.now()).slice(-8)}`;
@@ -354,8 +374,9 @@ publicRouter.post('/orders', optionalCustomer, async (req, res) => {
           orderNumber,
           idempotencyKey: idempotencyKey || null,
           customerId,
-          accountId: input.accountId || (req.customer ? req.customer.sub : undefined),
-          accountEmail: input.accountEmail || (req.customer ? req.customer.email : undefined),
+          // Only the signed-in session decides which account an order belongs to; the request body can't.
+          accountId: req.customer?.sub,
+          accountEmail: req.customer?.email,
           status: 'PENDING',
           paymentStatus: input.paymentMethod === 'cod' ? 'UNPAID' : 'PENDING',
           paymentMethod: input.paymentMethod,

@@ -104,7 +104,9 @@ async function seed() {
 
   const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
   const adminPassword = process.env.ADMIN_PASSWORD;
-  if (adminEmail && adminPassword) {
+  if (adminEmail && adminPassword && adminPassword.length < 12) {
+    console.warn('ADMIN_PASSWORD must be at least 12 characters; initial admin was not created.');
+  } else if (adminEmail && adminPassword) {
     const existing = await prisma.adminUser.findUnique({ where: { email: adminEmail } });
     if (!existing) {
       const passwordHash = await bcrypt.hash(adminPassword, 12);

@@ -65,7 +65,14 @@ export const ModelName = {
   Order: 'Order',
   OrderItem: 'OrderItem',
   Coupon: 'Coupon',
-  ShippingSettings: 'ShippingSettings'
+  ShippingSettings: 'ShippingSettings',
+  ProductAsset: 'ProductAsset',
+  StorefrontSettings: 'StorefrontSettings',
+  StorefrontSection: 'StorefrontSection',
+  SectionItem: 'SectionItem',
+  EditorialLook: 'EditorialLook',
+  LookPin: 'LookPin',
+  StorefrontSnapshot: 'StorefrontSnapshot'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -341,6 +348,100 @@ export const ShippingSettingsScalarFieldEnum = {
 } as const
 
 export type ShippingSettingsScalarFieldEnum = (typeof ShippingSettingsScalarFieldEnum)[keyof typeof ShippingSettingsScalarFieldEnum]
+
+
+export const ProductAssetScalarFieldEnum = {
+  id: 'id',
+  productId: 'productId',
+  role: 'role',
+  url: 'url',
+  width: 'width',
+  height: 'height',
+  createdAt: 'createdAt'
+} as const
+
+export type ProductAssetScalarFieldEnum = (typeof ProductAssetScalarFieldEnum)[keyof typeof ProductAssetScalarFieldEnum]
+
+
+export const StorefrontSettingsScalarFieldEnum = {
+  id: 'id',
+  draft: 'draft',
+  updatedAt: 'updatedAt'
+} as const
+
+export type StorefrontSettingsScalarFieldEnum = (typeof StorefrontSettingsScalarFieldEnum)[keyof typeof StorefrontSettingsScalarFieldEnum]
+
+
+export const StorefrontSectionScalarFieldEnum = {
+  id: 'id',
+  slug: 'slug',
+  type: 'type',
+  sortOrder: 'sortOrder',
+  isActive: 'isActive',
+  startsAt: 'startsAt',
+  endsAt: 'endsAt',
+  settings: 'settings',
+  updatedAt: 'updatedAt'
+} as const
+
+export type StorefrontSectionScalarFieldEnum = (typeof StorefrontSectionScalarFieldEnum)[keyof typeof StorefrontSectionScalarFieldEnum]
+
+
+export const SectionItemScalarFieldEnum = {
+  id: 'id',
+  sectionId: 'sectionId',
+  productId: 'productId',
+  sortOrder: 'sortOrder',
+  scale: 'scale',
+  offsetX: 'offsetX',
+  offsetY: 'offsetY',
+  rotationDeg: 'rotationDeg',
+  hookType: 'hookType',
+  tagAngleDeg: 'tagAngleDeg',
+  showPriceTag: 'showPriceTag',
+  restViewRole: 'restViewRole',
+  hoverViewRole: 'hoverViewRole'
+} as const
+
+export type SectionItemScalarFieldEnum = (typeof SectionItemScalarFieldEnum)[keyof typeof SectionItemScalarFieldEnum]
+
+
+export const EditorialLookScalarFieldEnum = {
+  id: 'id',
+  sectionId: 'sectionId',
+  title: 'title',
+  imageUrl: 'imageUrl',
+  imageAspect: 'imageAspect',
+  sortOrder: 'sortOrder',
+  isActive: 'isActive',
+  discountType: 'discountType',
+  discountValue: 'discountValue'
+} as const
+
+export type EditorialLookScalarFieldEnum = (typeof EditorialLookScalarFieldEnum)[keyof typeof EditorialLookScalarFieldEnum]
+
+
+export const LookPinScalarFieldEnum = {
+  id: 'id',
+  lookId: 'lookId',
+  productId: 'productId',
+  sortOrder: 'sortOrder',
+  xPct: 'xPct',
+  yPct: 'yPct'
+} as const
+
+export type LookPinScalarFieldEnum = (typeof LookPinScalarFieldEnum)[keyof typeof LookPinScalarFieldEnum]
+
+
+export const StorefrontSnapshotScalarFieldEnum = {
+  id: 'id',
+  payload: 'payload',
+  isLive: 'isLive',
+  createdById: 'createdById',
+  createdAt: 'createdAt'
+} as const
+
+export type StorefrontSnapshotScalarFieldEnum = (typeof StorefrontSnapshotScalarFieldEnum)[keyof typeof StorefrontSnapshotScalarFieldEnum]
 
 
 export const SortOrder = {

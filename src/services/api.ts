@@ -1,4 +1,14 @@
 import type { DeliveryMethod, Order, PaymentMethod, Product, ShippingSettings } from '../types';
+import type {
+  SectionSettings,
+  SectionType,
+  StoreChrome,
+  StorefrontItem,
+  StorefrontLook,
+  StorefrontPayload,
+  StorefrontPin,
+  ViewRole,
+} from '../../shared/storefront';
 
 type ApiEnvelope<T> = { success: boolean; data: T; message: string; details?: unknown };
 
@@ -133,6 +143,7 @@ export const publicApi = {
   productBySlug: (slug: string) => request<Product>(`/api/products/slug/${encodeURIComponent(slug)}`),
   categories: () => request<any[]>('/api/categories'),
   shippingSettings: () => request<ShippingSettings>('/api/shipping-settings'),
+  storefront: (preview: boolean) => request<StorefrontPayload>(`/api/storefront${preview ? '?preview=draft' : ''}`),
   orderHistory: (accountId: string, accountEmail: string) =>
     request<Order[]>('/api/orders/history', {
       method: 'POST', body: JSON.stringify({ accountId, accountEmail }),
@@ -158,6 +169,7 @@ export const publicApi = {
     customer: Record<string, string>;
     items: Array<{ productId: string; quantity: number; selectedSize?: string; selectedColor?: { name: string; hex: string } }>;
     couponCode?: string;
+    lookId?: string;
     deliveryMethod: DeliveryMethod;
     paymentMethod: PaymentMethod;
     idempotencyKey?: string;
@@ -222,7 +234,49 @@ export const adminApi = {
   updateUser: (id: string, data: unknown) => request<any>('/api/admin/users/' + id, { method: 'PUT', body: JSON.stringify(data) }),
   deleteUser: (id: string) => request<void>('/api/admin/users/' + id, { method: 'DELETE' }),
   toggleUserStatus: (id: string) => request<any>('/api/admin/users/' + id + '/toggle-status', { method: 'PATCH' }),
+  // Storefront Studio. Every write returns the fresh draft state.
+  storefront: {
+    draft: () => request<StudioState>('/api/admin/storefront/draft'),
+    saveChrome: (chrome: StoreChrome) => request<StudioState>('/api/admin/storefront/settings', { method: 'PUT', body: JSON.stringify(chrome) }),
+    addSection: (type: SectionType) => request<StudioState & { id: string }>('/api/admin/storefront/sections', { method: 'POST', body: JSON.stringify({ type }) }),
+    updateSection: (id: string, data: { slug?: string; isActive?: boolean; startsAt?: string | null; endsAt?: string | null; settings?: SectionSettings }) =>
+      request<StudioState>(`/api/admin/storefront/sections/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    deleteSection: (id: string) => request<StudioState>(`/api/admin/storefront/sections/${id}`, { method: 'DELETE' }),
+    duplicateSection: (id: string) => request<StudioState>(`/api/admin/storefront/sections/${id}/duplicate`, { method: 'POST' }),
+    reorder: (ids: string[]) => request<StudioState>('/api/admin/storefront/sections/order', { method: 'PUT', body: JSON.stringify({ ids }) }),
+    saveItems: (sectionId: string, items: StorefrontItem[]) =>
+      request<StudioState>(`/api/admin/storefront/sections/${sectionId}/items`, { method: 'PUT', body: JSON.stringify({ items }) }),
+    addLook: (sectionId: string, look: StudioLookInput) =>
+      request<StudioState & { id: string }>(`/api/admin/storefront/sections/${sectionId}/looks`, { method: 'POST', body: JSON.stringify(look) }),
+    updateLook: (id: string, look: StudioLookInput) => request<StudioState>(`/api/admin/storefront/looks/${id}`, { method: 'PUT', body: JSON.stringify(look) }),
+    deleteLook: (id: string) => request<StudioState>(`/api/admin/storefront/looks/${id}`, { method: 'DELETE' }),
+    savePins: (lookId: string, pins: StorefrontPin[]) =>
+      request<StudioState>(`/api/admin/storefront/looks/${lookId}/pins`, { method: 'PUT', body: JSON.stringify({ pins }) }),
+    publish: () => request<StudioState>('/api/admin/storefront/publish', { method: 'POST' }),
+    discard: () => request<StudioState>('/api/admin/storefront/discard', { method: 'POST' }),
+    snapshots: () => request<Array<{ id: string; isLive: boolean; createdAt: string; createdBy: string }>>('/api/admin/storefront/snapshots'),
+    restore: (id: string) => request<StudioState>(`/api/admin/storefront/snapshots/${id}/restore`, { method: 'POST' }),
+    productViews: (productId: string) => request<ProductViewRecord[]>(`/api/admin/products/${productId}/assets`),
+    saveProductViews: (productId: string, assets: Array<Omit<ProductViewRecord, 'id'>>) =>
+      request<ProductViewRecord[]>(`/api/admin/products/${productId}/assets`, { method: 'PUT', body: JSON.stringify({ assets }) }),
+  },
 };
+
+export interface StudioState {
+  draft: StorefrontPayload;
+  liveSnapshotId: string | null;
+  publishedAt: string | null;
+  hasUnpublishedChanges: boolean;
+}
+
+export type StudioLookInput = Omit<StorefrontLook, 'id' | 'pins'>;
+export interface ProductViewRecord {
+  id: string;
+  role: ViewRole;
+  url: string;
+  width: number;
+  height: number;
+}
 
 
 

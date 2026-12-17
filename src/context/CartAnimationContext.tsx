@@ -10,6 +10,8 @@ interface AnimateAddOptions {
   quantity?: number;
   selectedSize?: string;
   selectedColor?: { name: string; hex: string };
+  /** The picture that flies to the bag; defaults to the product's first photo. */
+  imageUrl?: string;
 }
 
 interface CartAnimationContextType {
@@ -37,6 +39,7 @@ export const CartAnimationProvider: React.FC<{ children: ReactNode }> = ({ child
     quantity = 1,
     selectedSize,
     selectedColor,
+    imageUrl,
   }: AnimateAddOptions): Promise<boolean> => {
     if (product.stock <= 0) {
       addToastRef.current('Sorry, this product is currently out of stock.', 'error');
@@ -71,7 +74,7 @@ export const CartAnimationProvider: React.FC<{ children: ReactNode }> = ({ child
       } else {
         await flyProductToCart({
           source: sourceElement,
-          imageUrl: product.images[0],
+          imageUrl: imageUrl ?? product.images[0],
           productName: product.name,
           onImpact: commitToCart,
         });

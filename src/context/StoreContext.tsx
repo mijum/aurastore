@@ -19,6 +19,13 @@ import {
 import { DEFAULT_SHIPPING_SETTINGS, INITIAL_PRODUCTS, VALID_COUPONS } from '../data/products';
 import { ApiError, publicApi, customerAuthApi } from '../services/api';
 import { calculateShippingFee } from '../utils/shipping';
+import { lookBundleDiscount, type BundleRule } from '../../shared/lookBundle';
+
+/** A look added with "Add full look to bag": its bundle rule, for showing the discount in the bag. */
+export interface LookBundle extends BundleRule {
+  lookId: string;
+  title: string;
+}
 
 interface StoreContextType {
   // Products & Reviews
@@ -45,6 +52,8 @@ interface StoreContextType {
   cartTax: number;
   cartShippingFee: number;
   cartDiscount: number;
+  /** Try the Look bundle discount on the complete looks in the bag (shown only; the server prices the order). */
+  cartBundleDiscount: number;
   cartTotal: number;
   selectedDeliveryMethod: DeliveryMethod;
   setSelectedDeliveryMethod: (method: DeliveryMethod) => void;
@@ -56,6 +65,10 @@ interface StoreContextType {
   appliedCoupon: Coupon | null;
   applyCoupon: (code: string) => Promise<{ success: boolean; message: string }>;
   removeCoupon: () => void;
+
+  // Try the Look bundle in the bag
+  lookBundle: LookBundle | null;
+  setLookBundle: (bundle: LookBundle | null) => void;
 
   // Wishlist
   wishlist: string[]; // product IDs
@@ -228,6 +241,8 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     return getStored('aurastore_coupon', null);
   });
 
+  const [lookBundle, setLookBundle] = useState<LookBundle | null>(() => getStored('aurastore_look_bundle', null));
+
   const [selectedDeliveryMethod, setSelectedDeliveryMethod] = useState<DeliveryMethod>('standard');
   const [selectedDeliveryRegion, setSelectedDeliveryRegion] = useState<DeliveryRegion>('dhaka_city');
   const [shippingSettings, setShippingSettings] = useState<ShippingSettings>(DEFAULT_SHIPPING_SETTINGS);
@@ -344,6 +359,10 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   useEffect(() => {
     setStored('aurastore_coupon', appliedCoupon);
   }, [appliedCoupon]);
+
+  useEffect(() => {
+    setStored('aurastore_look_bundle', lookBundle);
+  }, [lookBundle]);
 
   // --- TOAST SYSTEM ---
   const removeToast = (id: string) => {
@@ -527,6 +546,7 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   const clearCart = () => {
     cartRef.current = [];
     setCart([]);
+    setLookBundle(null);
   };
 
   // --- CART CALCULATIONS ---
@@ -545,31 +565,42 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     return calculateShippingFee(shippingSettings, cartSubtotal, cartCount, selectedDeliveryRegion, selectedDeliveryMethod);
   }, [cart.length, cartSubtotal, cartCount, appliedCoupon, selectedDeliveryMethod, selectedDeliveryRegion, shippingSettings]);
 
+  // Same rule as checkout on the server: complete looks get the bundle price, the coupon the rest of the bag.
+  const bundle = useMemo(
+    () =>
+      lookBundle
+        ? lookBundleDiscount(lookBundle, cart.map((item) => ({ productId: item.productId, quantity: item.quantity, unitPrice: item.priceAtAddition })))
+        : { sets: 0, base: 0, discount: 0 },
+    [lookBundle, cart],
+  );
+  const cartBundleDiscount = bundle.discount;
+
   const cartDiscount = useMemo(() => {
-    if (!appliedCoupon || cartSubtotal <= 0) return 0;
+    const couponBase = cartSubtotal - bundle.base;
+    if (!appliedCoupon || couponBase <= 0) return 0;
 
     if (appliedCoupon.discountPercentage) {
-      return Math.round((cartSubtotal * appliedCoupon.discountPercentage) / 100);
+      return Math.round((couponBase * appliedCoupon.discountPercentage) / 100);
     }
     if (appliedCoupon.fixedDiscount) {
       if (appliedCoupon.minSpend && cartSubtotal < appliedCoupon.minSpend) {
         return 0;
       }
-      return Math.min(cartSubtotal, appliedCoupon.fixedDiscount);
+      return Math.min(couponBase, appliedCoupon.fixedDiscount);
     }
     return 0;
-  }, [cartSubtotal, appliedCoupon]);
+  }, [cartSubtotal, bundle.base, appliedCoupon]);
 
   const cartTax = useMemo(() => {
     if (cartSubtotal <= 0) return 0;
-    const taxableAmount = Math.max(0, cartSubtotal - cartDiscount);
+    const taxableAmount = Math.max(0, cartSubtotal - cartDiscount - cartBundleDiscount);
     return Math.round(taxableAmount * shippingSettings.taxRate);
-  }, [cartSubtotal, cartDiscount, shippingSettings.taxRate]);
+  }, [cartSubtotal, cartDiscount, cartBundleDiscount, shippingSettings.taxRate]);
 
   const cartTotal = useMemo(() => {
     if (cart.length === 0) return 0;
-    return Math.max(0, cartSubtotal - cartDiscount + cartShippingFee + cartTax);
-  }, [cart.length, cartSubtotal, cartDiscount, cartShippingFee, cartTax]);
+    return Math.max(0, cartSubtotal - cartDiscount - cartBundleDiscount + cartShippingFee + cartTax);
+  }, [cart.length, cartSubtotal, cartDiscount, cartBundleDiscount, cartShippingFee, cartTax]);
 
   // --- COUPON MANAGEMENT ---
   const applyCoupon = async (code: string): Promise<{ success: boolean; message: string }> => {
@@ -807,6 +838,8 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         customer: customerDetails,
         items: cart.map(({ productId, quantity, selectedSize, selectedColor }) => ({ productId, quantity, selectedSize, selectedColor })),
         couponCode: appliedCoupon?.code,
+        // Only when the bag holds a complete look; the server works out the price itself.
+        lookId: cartBundleDiscount > 0 ? lookBundle?.lookId : undefined,
         deliveryMethod,
         paymentMethod,
         idempotencyKey,
@@ -822,6 +855,8 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       const message = error instanceof ApiError
         ? error.message
         : "We couldn't connect to the store right now. Your order has not been placed. Please try again.";
+      // The look's offer ended since it was added: drop it, so placing the order again charges the regular price.
+      if (error instanceof ApiError && /bundle offer has ended/.test(error.message)) setLookBundle(null);
       console.error('Order placement failed:', error);
       addToast(message, 'error');
       return { success: false, message };
@@ -955,6 +990,7 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         cartTax,
         cartShippingFee,
         cartDiscount,
+        cartBundleDiscount,
         cartTotal,
         selectedDeliveryMethod,
         setSelectedDeliveryMethod,
@@ -964,6 +1000,8 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         appliedCoupon,
         applyCoupon,
         removeCoupon,
+        lookBundle,
+        setLookBundle,
         wishlist,
         toggleWishlist,
         isInWishlist,

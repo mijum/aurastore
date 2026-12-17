@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { BarChart3, Boxes, ChevronRight, ClipboardList, FolderTree, LayoutDashboard, LogOut, Menu, PackageSearch, Settings, ShoppingBag, Store, Tags, UserCheck, Users, X } from 'lucide-react';
+import { BarChart3, Boxes, ChevronRight, ClipboardList, FolderTree, LayoutDashboard, LayoutTemplate, LogOut, Menu, PackageSearch, Settings, ShoppingBag, Store, Tags, UserCheck, Users, X } from 'lucide-react';
 import { useAdmin } from './AdminContext';
 
 const links = [
@@ -12,6 +12,7 @@ const links = [
   { to: '/admin/users', label: 'Users', icon: UserCheck },
   { to: '/admin/inventory', label: 'Inventory', icon: Boxes },
   { to: '/admin/coupons', label: 'Coupons', icon: Tags },
+  { to: '/admin/storefront', label: 'Storefront Studio', icon: LayoutTemplate },
   { to: '/admin/settings', label: 'Settings', icon: Settings },
 ];
 
@@ -34,18 +35,18 @@ export function AdminLayout() {
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900">
       {open && <button aria-label="Close menu" className="fixed inset-0 bg-slate-950/50 z-40 lg:hidden" onClick={close} />}
-      <aside className={`fixed inset-y-0 left-0 z-50 w-72 bg-slate-950 text-white transition-transform lg:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}>
-        <div className="h-20 px-6 flex items-center justify-between border-b border-white/10">
+      <aside className={`fixed inset-y-0 left-0 z-50 flex w-72 flex-col bg-slate-950 text-white transition-transform lg:translate-x-0 ${open ? 'translate-x-0' : '-translate-x-full'}`}>
+        <div className="h-20 shrink-0 px-6 flex items-center justify-between border-b border-white/10">
           <Link to="/admin" className="flex items-center gap-3" onClick={close}>
             <span className="w-10 h-10 grid place-items-center rounded-2xl bg-indigo-600 shadow-lg shadow-indigo-600/30"><Store className="w-5 h-5" /></span>
             <div><div className="font-black tracking-tight text-lg">AuraStore</div><div className="text-[10px] uppercase tracking-[.2em] text-indigo-300">Command Center</div></div>
           </Link>
           <button className="lg:hidden text-slate-400" onClick={close}><X /></button>
         </div>
-        <nav className="p-4 space-y-1.5">
+        <nav className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 space-y-1.5">
           {links.map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end} onClick={close} className={({ isActive }) => `flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold transition ${isActive ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-950/30' : 'text-slate-400 hover:text-white hover:bg-white/5'}`}><Icon className="w-4.5 h-4.5" />{label}</NavLink>)}
         </nav>
-        <div className="absolute bottom-0 inset-x-0 p-4 border-t border-white/10">
+        <div className="shrink-0 p-4 border-t border-white/10">
           <Link to="/" className="flex items-center gap-3 px-4 py-2.5 text-sm text-slate-400 hover:text-white"><PackageSearch className="w-4 h-4" />View storefront</Link>
           <button onClick={signOut} className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-rose-300 hover:text-rose-200"><LogOut className="w-4 h-4" />Sign out</button>
         </div>

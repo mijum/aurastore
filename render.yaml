@@ -1,39 +1,46 @@
+# Aura Store on Render: one web service (shop, API and admin on the same address) and a PostgreSQL database.
+# Deploy: Render dashboard > New > Blueprint > choose this GitHub repository. Steps: docs/deploy-render.md
 services:
-  # AuraStore API Backend Service
   - type: web
-    name: aurastore-api
+    name: aurastore
     runtime: node
     plan: free
-    buildCommand: npm install && npm run prisma:generate && npm run build:server
-    startCommand: npm start
+    region: singapore
+    # Dev dependencies (TypeScript, Vite, tsx, Prisma CLI) are needed to build and to run the release step.
+    buildCommand: npm ci --include=dev && npm run build
+    # Every start: apply migrations, seed only an empty database, add missing CMS content, then serve.
+    startCommand: npm run release && npm start
+    healthCheckPath: /api/health
     envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: SERVER_ENV
+        value: production
       - key: DATABASE_URL
-        sync: false
+        fromDatabase:
+          name: aurastore-db
+          property: connectionString
       - key: JWT_ACCESS_SECRET
         generateValue: true
       - key: JWT_REFRESH_SECRET
         generateValue: true
-      - key: SERVER_ENV
-        value: production
-      - key: CLIENT_URL
-        value: https://aurastore-web.onrender.com
+      # The first administrator, created on first start. Entered in the dashboard, never stored in the repo.
       - key: ADMIN_EMAIL
-        value: tech@demo.com
+        sync: false
       - key: ADMIN_PASSWORD
-        value: Tawhid
+        sync: false # 12 characters or more
       - key: ADMIN_NAME
-        value: Tawhid
+        value: Aura Admin
+      # CLIENT_URL is not needed: the server uses the address Render gives it (RENDER_EXTERNAL_URL).
+    # Uploaded photos are saved on the service's own disk, which the free plan wipes on every deploy and restart.
+    # To keep them: change the plan above to starter, uncomment this block, and add UPLOAD_DIR=/var/data/uploads.
+    # disk:
+    #   name: uploads
+    #   mountPath: /var/data
+    #   sizeGB: 1
 
-  # AuraStore Storefront Frontend (Static Site)
-  - type: web
-    name: aurastore-web
-    runtime: static
-    buildCommand: npm install && npm run prisma:generate && npm run build
-    staticPublishPath: dist
-    routes:
-      - type: rewrite
-        source: /*
-        destination: /index.html
-    envVars:
-      - key: VITE_API_URL
-        value: https://aurastore-api.onrender.com
+databases:
+  - name: aurastore-db
+    plan: free
+    region: singapore
+    databaseName: aurastore

@@ -16,12 +16,15 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
+    "cms:backfill": "tsx scripts/backfill-storefront-cms.ts",
+    "release": "prisma migrate deploy && tsx scripts/seed-if-empty.ts && tsx scripts/backfill-storefront-cms.ts",
     "db:studio": "prisma studio",
     "db:local:start": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/local-postgres.ps1 start",
     "db:local:stop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/local-postgres.ps1 stop",
     "db:local:status": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/local-postgres.ps1 status"
   },
   "dependencies": {
+    "@imgly/background-removal": "^1.7.0",
     "@prisma/adapter-pg": "^7.9.1",
     "@prisma/client": "^7.9.1",
     "bcryptjs": "^3.0.3",

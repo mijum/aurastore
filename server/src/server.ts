@@ -14,37 +14,56 @@ import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
 import { customerAuthRouter } from './routes/customerAuth.js';
 import { publicRouter } from './routes/public.js';
+import { storefrontPublicRouter } from './routes/storefront.js';
 import { csrfProtection, CSRF_COOKIE_NAME, generateCsrfToken, setCsrfCookie } from './middleware/csrf.js';
 import bcrypt from 'bcryptjs';
 import { AdminRole } from '../../generated/prisma/client.js';
 import { fail, ok } from './utils.js';
+import { adminPasswordProblem } from './adminBootstrap.js';
 
 const app = express();
 app.set('trust proxy', 1);
 
 // Security Headers via Helmet
+const connectSrc = ["'self'", env.CLIENT_URL, !isProduction && 'http://localhost:5173'].filter(Boolean) as string[];
+const cspDirectives = {
+  defaultSrc: ["'self'"],
+  scriptSrc: ["'self'", "'unsafe-inline'"],
+  styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+  fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+  imgSrc: ["'self'", 'data:', 'blob:', 'https:', 'http:'],
+  connectSrc,
+  // Same-site frames only: the Storefront Studio previews the store in a frame. Other sites still can't frame it.
+  frameSrc: ["'self'"],
+  frameAncestors: ["'self'"],
+  objectSrc: ["'none'"],
+  baseUri: ["'self'"],
+  formAction: ["'self'"],
+};
 app.use(
   helmet({
-    contentSecurityPolicy: {
-      directives: {
-        defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", "'unsafe-inline'"],
-        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
-        fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
-        imgSrc: ["'self'", 'data:', 'blob:', 'https:', 'http:'],
-        connectSrc: ["'self'", env.CLIENT_URL, !isProduction && 'http://localhost:5173'].filter(Boolean) as string[],
-        frameSrc: ["'none'"],
-        objectSrc: ["'none'"],
-        baseUri: ["'self'"],
-        formAction: ["'self'"],
-      },
-    },
+    contentSecurityPolicy: { directives: cspDirectives },
     crossOriginEmbedderPolicy: false,
     crossOriginResourcePolicy: { policy: 'cross-origin' },
     hsts: isProduction ? { maxAge: 31536000, includeSubDomains: true, preload: true } : false,
-    frameguard: { action: 'deny' },
+    frameguard: { action: 'sameorigin' },
     noSniff: true,
     referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+  })
+);
+
+// Admin pages only: the Media Studio removes backgrounds in the browser, which needs WebAssembly, the
+// library's generated code (new Function, blob: modules) and the AI model files from img.ly. Shoppers keep the policy above.
+const IMGLY_ASSETS = 'https://staticimgly.com';
+app.use(
+  '/admin',
+  helmet.contentSecurityPolicy({
+    directives: {
+      ...cspDirectives,
+      scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'", "'wasm-unsafe-eval'", 'blob:', IMGLY_ASSETS],
+      connectSrc: [...connectSrc, 'blob:', IMGLY_ASSETS],
+      workerSrc: ["'self'", 'blob:'],
+    },
   })
 );
 
@@ -120,7 +139,7 @@ const apiLimiter = rateLimit({
 app.use('/api/admin/auth', authLimiter, authRouter);
 app.use('/api/auth', authLimiter, customerAuthRouter);
 app.use('/api/admin', requireAdmin, adminRouter);
-app.use('/api', apiLimiter, publicRouter);
+app.use('/api', apiLimiter, storefrontPublicRouter, publicRouter);
 
 app.get('/api/health', async (_req, res) => {
   await prisma.$queryRaw`SELECT 1`;
@@ -149,43 +168,37 @@ app.use((error: unknown, _req: express.Request, res: express.Response, _next: ex
 });
 
 export async function syncAdminAccount() {
-  const adminEmail = (env.ADMIN_EMAIL || 'tech@demo.com').trim().toLowerCase();
-  const adminPassword = env.ADMIN_PASSWORD || 'Tawhid';
-  const adminName = env.ADMIN_NAME || 'Tawhid';
+  const adminEmail = env.ADMIN_EMAIL.trim().toLowerCase();
+  const adminName = env.ADMIN_NAME;
 
   try {
     const existingAdminCount = await prisma.adminUser.count();
-    if (existingAdminCount === 0) {
-      const passwordHash = await bcrypt.hash(adminPassword, 12);
-      await prisma.adminUser.create({
-        data: {
-          name: adminName,
-          email: adminEmail,
-          passwordHash,
-          role: AdminRole.SUPER_ADMIN,
-          active: true,
-        },
-      });
-      console.log(`[Auth] Initial root administrator created for ${adminEmail}`);
+    const existingAdmin = existingAdminCount === 0 ? null : await prisma.adminUser.findUnique({ where: { email: adminEmail } });
+    if (existingAdmin) {
+      console.log(`[Auth] Administrator account already exists for ${adminEmail}; credentials preserved.`);
       return;
     }
 
-    const existingAdmin = await prisma.adminUser.findUnique({ where: { email: adminEmail } });
-    if (!existingAdmin) {
-      const passwordHash = await bcrypt.hash(adminPassword, 12);
-      await prisma.adminUser.create({
-        data: {
-          name: adminName,
-          email: adminEmail,
-          passwordHash,
-          role: AdminRole.SUPER_ADMIN,
-          active: true,
-        },
-      });
-      console.log(`[Auth] Administrator account provisioned for ${adminEmail}`);
-    } else {
-      console.log(`[Auth] Administrator account already exists for ${adminEmail}; credentials preserved.`);
+    const problem = adminPasswordProblem(env.ADMIN_PASSWORD);
+    if (problem) {
+      console.warn(`[Auth] No administrator created for ${adminEmail}: ${problem}.`);
+      return;
     }
+    const passwordHash = await bcrypt.hash(env.ADMIN_PASSWORD!, 12);
+    await prisma.adminUser.create({
+      data: {
+        name: adminName,
+        email: adminEmail,
+        passwordHash,
+        role: AdminRole.SUPER_ADMIN,
+        active: true,
+      },
+    });
+    console.log(
+      existingAdminCount === 0
+        ? `[Auth] Initial root administrator created for ${adminEmail}`
+        : `[Auth] Administrator account provisioned for ${adminEmail}`
+    );
   } catch (err) {
     console.error('[Auth] Notice: Could not sync admin credentials on startup:', err);
   }

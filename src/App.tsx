@@ -8,6 +8,7 @@ import { MobileNav } from './components/layout/MobileNav';
 import { CartDrawer } from './components/layout/CartDrawer';
 import { QuickViewModal } from './components/product/QuickViewModal';
 import { Footer } from './components/layout/Footer';
+import { StorefrontProvider } from './context/StorefrontContext';
 
 // Pages
 import { HomePage } from './pages/HomePage';
@@ -34,6 +35,7 @@ const InventoryPage = React.lazy(() => import('./admin/AdminPages').then((module
 const CouponsPage = React.lazy(() => import('./admin/AdminPages').then((module) => ({ default: module.CouponsPage })));
 const SettingsPage = React.lazy(() => import('./admin/AdminPages').then((module) => ({ default: module.SettingsPage })));
 const UsersPage = React.lazy(() => import('./Users/UsersPage').then((module) => ({ default: module.UsersPage })));
+const StorefrontStudioPage = React.lazy(() => import('./admin/studio/StorefrontStudio').then((module) => ({ default: module.StorefrontStudioPage })));
 
 // Scroll to top helper on route change
 function ScrollToTop() {
@@ -70,6 +72,7 @@ export function App() {
               <Route path="inventory" element={<InventoryPage />} />
               <Route path="coupons" element={<CouponsPage />} />
               <Route path="settings" element={<SettingsPage />} />
+              <Route path="storefront" element={<StorefrontStudioPage />} />
             </Route>
           </Route>
           <Route path="*" element={<NotFoundPage />} />
@@ -80,6 +83,7 @@ export function App() {
   }
   return (
     <ErrorBoundary>
+      <StorefrontProvider>
       <div className="flex flex-col min-h-screen">
         <ScrollToTop />
         <AnnouncementBar />
@@ -107,6 +111,7 @@ export function App() {
 
         <Footer />
       </div>
+      </StorefrontProvider>
     </ErrorBoundary>
   );
 }

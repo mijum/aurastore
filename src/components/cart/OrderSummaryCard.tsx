@@ -28,8 +28,10 @@ export const OrderSummaryCard: React.FC<OrderSummaryCardProps> = ({
     cartTax,
     cartShippingFee,
     cartDiscount,
+    cartBundleDiscount,
     cartTotal,
     appliedCoupon,
+    lookBundle,
     selectedDeliveryMethod,
   } = useStore();
 
@@ -205,6 +207,13 @@ export const OrderSummaryCard: React.FC<OrderSummaryCardProps> = ({
           <span>Subtotal</span>
           <span className="font-bold text-slate-900">{formatBDT(cartSubtotal)}</span>
         </div>
+
+        {cartBundleDiscount > 0 && (
+          <div className="flex justify-between text-emerald-600 font-semibold">
+            <span>Look bundle ({lookBundle?.title})</span>
+            <span>-{formatBDT(cartBundleDiscount)}</span>
+          </div>
+        )}
 
         {cartDiscount > 0 && (
           <div className="flex justify-between text-emerald-600 font-semibold">
